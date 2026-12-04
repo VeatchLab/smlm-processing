@@ -57,7 +57,9 @@ if any(bad(:))
     end
     still = bad & ~(nn > 0); % no good neighbour at all (clusters): local median
     if any(still(:))
-        Iall(repmat(still, 1, 1, nf)) = median(Iall(:));
+        % (median of the good pixels: these pixels are still NaN here
+        % after the 0/0 fill, and would make an ordinary median NaN)
+        Iall(repmat(still, 1, 1, nf)) = median(Iall(repmat(~bad, 1, 1, nf)));
     end
 end
 
