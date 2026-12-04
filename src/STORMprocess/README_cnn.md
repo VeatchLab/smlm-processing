@@ -22,6 +22,21 @@ a new record.
 The network needs Python with PyTorch. Any Windows, macOS or Linux computer
 works; a GPU makes it ~10x faster (NVIDIA: CUDA; Apple silicon: MPS).
 
+The lab computers have setup scripts; the lab code then finds the Python by
+itself (see `cnn_setup`), with nothing else to set:
+
+- **Windows** (each computer, in PowerShell; installs in
+  `%LOCALAPPDATA%\autods3d-python`):
+
+        powershell -ExecutionPolicy Bypass -File "L:\global mfiles\STORManalysis\batch\setup_windows_python.ps1"
+
+- **Great Lakes** (once for the lab, on a login node; shared environment in
+  `/nfs/turbo/lsa-sveatch/group/Software/autods3d-python`):
+
+        bash "/nfs/turbo/lsa-sveatch/group/global mfiles/STORManalysis/batch/setup_greatlakes_python.sh"
+
+By hand (e.g. on a Mac), or for another location:
+
 1. Make a Python environment (Python 3.10-3.12), for example with
    [miniforge](https://github.com/conda-forge/miniforge):
 
@@ -33,12 +48,12 @@ works; a GPU makes it ~10x faster (NVIDIA: CUDA; Apple silicon: MPS).
    `pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121`;
    on a Mac, `pip install torch==2.5.1`), then:
 
-        pip install numpy==1.26.4 scipy scikit-learn tifffile matplotlib scikit-image tqdm
+        pip install numpy==1.26.4 scipy scikit-learn tifffile matplotlib scikit-image tqdm pandas
 
 3. The AutoDS3D code and the lab's trained models are in
    `L:\global mfiles\AutoDS3D` (see its README); the code there is used by
    default, and new "DoubleHelix" records use the model
-   `models\B06_20261118`.
+   `models\B06_drift_corrected_20261203`.
 
 4. In MATLAB, tell the lab code where the Python is (saved for this computer):
 
