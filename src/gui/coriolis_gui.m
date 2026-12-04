@@ -358,20 +358,19 @@ handles = load_all(handles);
 guidata(hObject, handles);
 
 function new_button_Callback(hObject, ~, handles)
-% Ask: single or dual
-answer = questdlg('Single or dualview?', 'channels', 'Single', 'Dual', 'DoubleHelix', 'Dual');
-%questdlg('Single or dualview?', 'channels', 'Single', 'Dual', 'Dual', 'Double Helix');
-switch answer
-    case 'Single'
-        handles.nchannels = 1;
-        handles.fit_method = 'gaussianPSF';
-    case 'Dual'
-        handles.nchannels = 2;
-        handles.fit_method = 'gaussianPSF';
-    case 'DoubleHelix'
-        handles.nchannels = 1; 
-        handles.fit_method = 'cnn'; % trained network (AutoDS3D); see cnn_fit_movie
+% Ask what kind of data: sets the channels, fit method and camera of the new
+% record (defaults in SP_record_default; all can be changed afterwards)
+kinds = {'Single color, 2D (Gaussian fits, EMCCD)', 1, 'gaussianPSF'
+         'Two colors, 2D: dual view (Gaussian fits, EMCCD)', 2, 'gaussianPSF'
+         '3D, spline fits (EMCCD)', 1, 'spline'
+         'Double helix 3D: trained network ''cnn'' (sCMOS Zyla, B06 model)', 1, 'cnn'};
+[pick, ok] = listdlg('Name', 'channels', 'PromptString', 'What kind of data is this record for?', ...
+    'ListString', kinds(:, 1), 'SelectionMode', 'single', 'InitialValue', 2, 'ListSize', [380 90]);
+if ~ok
+    return % cancelled
 end
+handles.nchannels = kinds{pick, 2};
+handles.fit_method = kinds{pick, 3}; % 'cnn': see cnn_fit_movie and SP_record_default
 
 record_fname = ask_for_record_fname('New record...');
 
