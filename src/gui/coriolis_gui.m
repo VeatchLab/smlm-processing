@@ -685,7 +685,9 @@ tform_uielements_enable_disable(handles);
 guidata(hObject, handles);
 
 function resgroup_specs_button_Callback(hObject, eventdata, handles)
-handles.record.res_specs = res_specs_gui(handles.record.res_specs);
+% (3D channels give fit errors only: the bootstrap option is greyed out if all are 3D)
+all3d = all(ismember({handles.record.SPspecs.fit_method}, {'spline', 'cnn'}));
+handles.record.res_specs = res_specs_gui(handles.record.res_specs, all3d);
 guidata(hObject,handles);
 
 function calc_resolution_button_Callback(hObject, ~, handles)
@@ -809,18 +811,24 @@ end
 record.grouping_specs = options;
 
 % radius per channel: a multiple of the resolution, or fixed
-[groupr, how_used] = grouping_radii(options, record_resolution(record), numel(final.data));
+% (and a z radius for 3D data, unless options.use_z is false)
+[groupr, how_used, zgroupr, zhow_used] = grouping_radii(options, record_resolution(record), numel(final.data));
 
 handles.grouped_stat.String = 'Grouping...';
 drawnow
 
-grouped.data = cellfun(@(d,r) groupSTORM(d, r), final.data, groupr, 'UniformOutput', false);
+grouped.data = cellfun(@(d,r,rz) groupSTORM(d, r, rz), final.data, groupr, zgroupr, 'UniformOutput', false);
 
 grouped.date = datetime;
 grouped.produced_by = 'apply_grouping';
 grouped.units = 'nm';
 grouped.groupr = groupr;
 grouped.groupr_how = how_used;
+hasz = cellfun(@(d) ~isempty(d) && isfield(d, 'z'), final.data);
+zgroupr(~hasz) = {Inf};            % 2D channels: no z radius
+zhow_used(~hasz) = {'2D data'};
+grouped.zgroupr = zgroupr;
+grouped.zgroupr_how = zhow_used;
 
 handles.grouped = grouped;
 handles.record = record;
@@ -830,6 +838,9 @@ radii = strjoin(cellfun(@(r) sprintf('%.3g', r), groupr, 'UniformOutput', false)
 handles.grouped_stat.String = sprintf('Grouping complete (radius %s %s)', radii, options.units);
 for i = 1:numel(how_used)
     fprintf('Grouping channel %d: radius %.3g %s (%s)\n', i, groupr{i}, options.units, how_used{i});
+    if isfinite(zgroupr{i})
+        fprintf('Grouping channel %d: z radius %.3g %s (%s)\n', i, zgroupr{i}, options.units, zhow_used{i});
+    end
 end
 drawnow
 
