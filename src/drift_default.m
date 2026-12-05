@@ -78,6 +78,7 @@ options.zjump_min = 30*fac;
 options.zjump_direction = 'opposite';
 options.zjump_exclude = 15;
 options.zjump_bin_frames = 0; % 0 = automatic
+options.zjump_reuse = 0;      % 1 = reuse the jumps found earlier even after the data changed
 
 options.version = 0.3;
 
