@@ -65,11 +65,12 @@ switch fit_type
         % on any lab computer via lab_path
         record.SPspecs.camera_specs.calibration_fname = ...
             'L:\Users\Thomas\matlab\microscopy-guis-3060C\zyla42P_scmos_calibration_20261201.mat';
-        % lab model (see L:\global mfiles\AutoDS3D\models): B06 retrained on the
-        % drift-corrected PSF (Dec 2026)
-        [record.SPspecs.cnn_model_dir] = deal('L:\global mfiles\AutoDS3D\models\B06_drift_corrected_20261203');
-        % the field correction (bead scan, Yuhan 2026; measured with the first B06
-        % model, z within a few nm of the retrained one)
+        % lab model (see L:\global mfiles\AutoDS3D\models): PSF from 50 beads
+        % of the 4 Dec 2026 bead stacks (make_psf_from_beads); it fits cell data
+        % from 1 Dec 2026 on better than B06 (the optics changed after 12 Nov)
+        [record.SPspecs.cnn_model_dir] = deal('L:\global mfiles\AutoDS3D\models\DH_beads_20261204');
+        % its field correction (field_map_from_beads, same beads): xy and z
+        % biases across the cell AOI, including the ones that grow with z
         record.field_correction_fname = ...
-            'L:\global mfiles\AutoDS3D\models\B06_20261118\field_correction_B06.mat';
+            'L:\global mfiles\AutoDS3D\models\DH_beads_20261204\field_correction_DH_beads_20261204.mat';
 end

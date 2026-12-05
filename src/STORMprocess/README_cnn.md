@@ -52,8 +52,13 @@ By hand (e.g. on a Mac), or for another location:
 
 3. The AutoDS3D code and the lab's trained models are in
    `L:\global mfiles\AutoDS3D` (see its README); the code there is used by
-   default, and new "DoubleHelix" records use the model
-   `models\B06_drift_corrected_20261203`.
+   default, and new "Double helix" records use the model
+   `models\DH_beads_20261204` and its field correction map
+   `models\DH_beads_20261204\field_correction_DH_beads_20261204.mat`
+   (Dec 2026; see the MODEL.md files there). Data taken before the optics
+   changed (12 Nov 2026 and earlier) may be better with
+   `models\B06_drift_corrected_20261203`; `psf_check` tells which model's PSF
+   fits a dataset better.
 
 4. In MATLAB, tell the lab code where the Python is (saved for this computer):
 
