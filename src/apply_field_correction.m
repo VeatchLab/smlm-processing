@@ -6,6 +6,12 @@ function out = apply_field_correction(data, record)
 %    For each localization, the map is read (bilinear) at its camera
 %    position and its bias is subtracted:
 %        x = x - dx_nm,  y = y - dy_nm,  z = z - dz_nm  (z: if both have it)
+%    Maps may also have terms that grow with z (3D data):
+%        x = x - dx_nm - dxdz_nm_per_um*z/1000   (likewise y)
+%        z = (z - dz_nm)/(1 + dzdz)               (dzdz: z scale error)
+%    where z on the right is the localization's z (nm) before correction for
+%    dxdz, and the corrected z for dzdz's inverse; without these fields
+%    the map works as before.
 %    Localizations outside the map's coverage (NaN in the map, or outside it)
 %    are dropped.
 %
@@ -13,6 +19,8 @@ function out = apply_field_correction(data, record)
 %    camera; see L:\global mfiles\AutoDS3D\models):
 %      dx_nm, dy_nm (, dz_nm)  bias maps, rows x columns of camera pixels of
 %                               the area the map was made on; NaN = no data
+%      dxdz_nm_per_um, dydz_nm_per_um (, dzdz)  optional, same size: the xy
+%                               bias per um of z, and the z scale error
 %      nm_per_px               pixel size in the sample (checked against the
 %                               camera settings)
 %      camera_aoi_left_top_one_based  [left top] sensor pixel of map pixel (1,1)
@@ -49,6 +57,15 @@ hasz = isfield(m, 'dz_nm');
 if hasz
     gz = griddedInterpolant({1:size(m.dz_nm, 1), 1:size(m.dz_nm, 2)}, m.dz_nm, 'linear', 'none');
 end
+grid = @(M) griddedInterpolant({1:size(M, 1), 1:size(M, 2)}, M, 'linear', 'none');
+hasxyz = isfield(m, 'dxdz_nm_per_um') && isfield(m, 'dydz_nm_per_um');
+if hasxyz
+    gxz = grid(m.dxdz_nm_per_um); gyz = grid(m.dydz_nm_per_um);
+end
+haszz = isfield(m, 'dzdz');
+if haszz
+    gzz = grid(m.dzdz);
+end
 id = '';
 if isfield(m, 'map_id'), id = char(m.map_id); end
 
@@ -66,6 +83,8 @@ for c = 1:numel(data.data)
     end
     d = data.data{c};
     usez = hasz && isfield(d, 'z');
+    usexyz = hasxyz && isfield(d, 'z');
+    usezz = haszz && usez;
     nfr = numel(d);
     n = arrayfun(@(s) numel(s.x), d);
     % all localizations of the channel at once
@@ -77,6 +96,16 @@ for c = 1:numel(data.data)
     if usez
         sz = gz(row(:), col(:))';
         ok = ok & isfinite(sz);
+    end
+    if usexyz
+        z = [d.z];
+        sx = sx + gxz(row(:), col(:))'.*z/1e3;
+        sy = sy + gyz(row(:), col(:))'.*z/1e3;
+        ok = ok & isfinite(sx) & isfinite(sy);
+    end
+    if usezz
+        szz = gzz(row(:), col(:))';
+        ok = ok & isfinite(szz);
     end
     f = fieldnames(d);
     last = 0;
@@ -94,11 +123,16 @@ for c = 1:numel(data.data)
         d(k).y = d(k).y - sy(idx(keep));
         if usez
             d(k).z = d(k).z - sz(idx(keep));
+            if usezz
+                d(k).z = d(k).z./(1 + szz(idx(keep)));
+            end
         end
     end
     out.data{c} = d;
     what = 'x, y';
     if usez, what = 'x, y, z'; end
+    if usexyz, what = [what, '; x, y per z']; end
+    if usezz, what = [what, '; z scale']; end
     fprintf('field correction (%s), channel %d: corrected %s; dropped %d of %d localizations (%.1f%%) outside the map\n', ...
         id, c, what, nnz(~ok), numel(ok), 100*nnz(~ok)/max(1, numel(ok)));
     out.field_correction.channel(c) = struct('file', fname, 'map_id', id, ...
