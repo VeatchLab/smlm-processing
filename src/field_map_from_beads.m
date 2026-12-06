@@ -41,7 +41,9 @@ function [M, info] = field_map_from_beads(snake_dirs, zstack_dirs, psf_dir, mode
 %    default [500 1550 500 1550]), 'AOI', 'Scale' (image scale into the
 %    model's training brightness, default 0.3), 'MinScore' (150), 'Fits'
 %    (a .mat from a previous run: skips the CNN fitting), 'SaveFits' (.mat
-%    file to keep the fits), 'OutputFile', 'MapId'.
+%    file to keep the fits), 'OutputFile', 'MapId', 'CoverageMargin' (px,
+%    default 25: the map is NaN outside the convex outline of the beads plus
+%    this margin, where the polynomials would extrapolate; -1 = everywhere).
 %
 %    INFO has the fits, residuals and the cross-checks.
 %
@@ -57,6 +59,7 @@ p.addParameter('Fits', '');
 p.addParameter('SaveFits', '');
 p.addParameter('OutputFile', '');
 p.addParameter('MapId', '');
+p.addParameter('CoverageMargin', 25);
 p.parse(varargin{:});
 o = p.Results;
 snake_dirs = cellstr(snake_dirs); zstack_dirs = cellstr(zstack_dirs);
@@ -111,6 +114,21 @@ M.dz_nm = reshape(Bm, ht, wd);
 M.dxdz_nm_per_um = reshape(dxyz(:, 1), ht, wd);
 M.dydz_nm_per_um = reshape(dxyz(:, 2), ht, wd);
 M.dzdz = reshape(Bz, ht, wd);
+% only where there were beads: inside the convex outline of the beads of the
+% z map (plus 'CoverageMargin' px); outside, the polynomials extrapolate, so
+% the map is NaN there (apply_field_correction drops those localizations)
+coverage = true(ht, wd);
+if o.CoverageMargin >= 0
+    bx = accumarray(Z.L.bead, Z.L.x_px, [], @median); by = accumarray(Z.L.bead, Z.L.y_px, [], @median);
+    k = convhull(bx, by);
+    inside = inpolygon(cc, rr, bx(k), by(k));
+    near = bwdist(inside) <= o.CoverageMargin;
+    coverage = inside | near;
+    for f = {'dx_nm', 'dy_nm', 'dz_nm', 'dxdz_nm_per_um', 'dydz_nm_per_um', 'dzdz'}
+        M.(f{1})(~coverage) = NaN;
+    end
+end
+M.coverage_fraction = mean(coverage(:));
 M.nm_per_px = psize;
 M.camera_aoi_left_top_one_based = int32(lt);
 [~, mname] = fileparts(char(model_dir));
@@ -128,11 +146,11 @@ if ~isempty(o.OutputFile)
     save(o.OutputFile, '-struct', 'M');
     fprintf('field_map_from_beads: wrote %s\n', o.OutputFile);
 end
-mag = @(a, b) hypot(a(:), b(:));
-fprintf(['field_map_from_beads: xy bias at z = 0 up to %.0f nm (rms %.0f); xy per um z up to %.0f nm; ' ...
-    'z bias %.0f nm peak to peak; z scale %.3f to %.3f; stage pixel size %.2f / %.2f nm\n'], ...
-    max(mag(M.dx_nm, M.dy_nm)), rms(mag(M.dx_nm, M.dy_nm)), max(mag(M.dxdz_nm_per_um, M.dydz_nm_per_um)), ...
-    max(M.dz_nm(:)) - min(M.dz_nm(:)), 1 + min(M.dzdz(:)), 1 + max(M.dzdz(:)), M.stage_pixel_nm);
+mag = @(a, b) hypot(a(coverage), b(coverage));
+fprintf(['field_map_from_beads: %.0f%% of the AOI covered by beads; there: xy bias at z = 0 up to %.0f nm (rms %.0f); ' ...
+    'xy per um z up to %.0f nm; z bias %.0f nm peak to peak; z scale %.3f to %.3f; stage pixel size %.2f / %.2f nm\n'], ...
+    100*M.coverage_fraction, max(mag(M.dx_nm, M.dy_nm)), rms(mag(M.dx_nm, M.dy_nm)), max(mag(M.dxdz_nm_per_um, M.dydz_nm_per_um)), ...
+    max(M.dz_nm(coverage)) - min(M.dz_nm(coverage)), 1 + min(M.dzdz(coverage)), 1 + max(M.dzdz(coverage)), M.stage_pixel_nm);
 info = struct('fits', S, 'xy', X, 'z', Z);
 end
 
