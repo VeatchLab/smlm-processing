@@ -23,6 +23,7 @@ function fig = view_localizations_3d(x, y, z, varargin)
 %      'BrightnessByCount'  true (default) or false
 %      'VoxelSize'  [xy z] (xy in the units of X, Y; z in nm); default [30 60] nm
 %      'MinCount'   default 1
+%      'MarkerSize' point size (default 4; also a box in the window)
 %
 %    Used by inspect_STORMdata ("View in 3D...", with the pixel size and min.
 %    count of its average map). Based on Yuhan's cnn_3d_viewer (2026).
@@ -36,6 +37,7 @@ p.addParameter('Title', '');
 p.addParameter('BrightnessByCount', true);
 p.addParameter('VoxelSize', []);
 p.addParameter('MinCount', 1);
+p.addParameter('MarkerSize', 4);
 p.parse(varargin{:});
 o = p.Results;
 
@@ -71,7 +73,9 @@ end
 fig = figure('Name', ['3D view' title_suffix(o.Title)], 'NumberTitle', 'off', 'Color', 'w', ...
     'Tag', 'view_localizations_3d');
 ax = axes(fig, 'Units', 'normalized', 'Position', [0.1 0.22 0.7 0.68]);
-h = scatter3(ax, NaN, NaN, NaN, 4, [0 0 0], '.');
+msize = o.MarkerSize;
+if ~(isscalar(msize) && msize > 0), msize = 4; end
+h = scatter3(ax, NaN, NaN, NaN, msize, [0 0 0], '.');
 xlabel(ax, ['x (' u ')']); ylabel(ax, ['y (' u ')']); zlabel(ax, ['z (' u ')']);
 colormap(ax, cmap); caxis(ax, clim);
 cb = colorbar(ax); cb.Label.String = sprintf('z (%s)', o.Units);
@@ -93,8 +97,11 @@ c.t3 = mk('text', 'min. count', [0.56 0.075 0.11 0.045], 'HorizontalAlignment', 
 c.minc = mk('edit', num2str(mincount), [0.675 0.08 0.06 0.05], ...
     'Tooltip', 'Points in voxels with fewer localizations than this are hidden', ...
     'Callback', @(~, ~) refresh(false));
-c.hint = mk('text', 'Drag to rotate  |  Ctrl + scroll wheel to zoom', [0.02 0.015 0.5 0.045], ...
+c.hint = mk('text', 'Drag to rotate  |  Ctrl + scroll wheel to zoom', [0.02 0.015 0.38 0.045], ...
     'HorizontalAlignment', 'left');
+c.t4 = mk('text', 'point size', [0.40 0.015 0.1 0.045], 'HorizontalAlignment', 'right');
+c.ms = mk('edit', num2str(msize), [0.505 0.02 0.06 0.05], 'Tooltip', 'size of the points (default 4)', ...
+    'Callback', @(~, ~) set_marker_size());
 c.save = mk('pushbutton', 'Save view as PNG...', [0.6 0.012 0.25 0.055], 'Callback', @(~, ~) save_view());
 
 counts = []; g = []; nv = [];
@@ -161,7 +168,15 @@ fig.WindowScrollWheelFcn = @(src, evt) wheel_zoom(src.CurrentModifier, evt.Verti
         fig.Color = bgc; ax.Color = bgc;
         set(ax, 'XColor', fg, 'YColor', fg, 'ZColor', fg, 'GridColor', fg);
         ax.Title.Color = fg; cb.Color = fg;
-        set([c.bright, c.t1, c.t2, c.t3, c.hint], 'BackgroundColor', bgc, 'ForegroundColor', fg);
+        set([c.bright, c.t1, c.t2, c.t3, c.t4, c.hint], 'BackgroundColor', bgc, 'ForegroundColor', fg);
+    end
+
+    function set_marker_size()
+        v = str2double(c.ms.String);
+        if ~(v > 0), v = msize; end
+        msize = min(v, 500);
+        c.ms.String = num2str(msize);
+        h.SizeData = msize;
     end
 
     function wheel_zoom(mods, steps)
