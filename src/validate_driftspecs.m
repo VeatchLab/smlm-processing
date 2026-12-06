@@ -78,3 +78,4 @@ z.zjump_min = 30*fac;        % smallest jump
 z.zjump_direction = 'opposite'; % 'opposite' (to the drift), 'up', 'down', 'either'
 z.zjump_exclude = 15;        % frames left out on each side of a jump
 z.zjump_bin_frames = 0;      % time bin length for the jump search (frames; 0 = automatic)
+z.zjump_reuse = 0;           % 1 = reuse the jumps found earlier even after the data changed

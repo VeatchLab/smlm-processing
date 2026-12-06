@@ -1,4 +1,12 @@
 function [aligned, drift_info] = compute_drift_block(data, record)
+% COMPUTE_DRIFT_BLOCK drift correction of the culled data (coriolis "drift" step)
+%    With z jump detection on (driftspecs.zjump_detect), the jumps found are
+%    kept in drift_info.zjumps with a key of what they depend on: the jump
+%    settings, the meanshift settings the search uses, and the data. The next
+%    run reuses them when the key matches (changing e.g. the time bins of the
+%    drift correction, or the frames left out at a jump, does not repeat the
+%    search); with driftspecs.zjump_reuse they are also reused after the data
+%    changed (e.g. a refit), as long as the jump settings are the same.
 
 nchannels = numel(data.data);
 
@@ -43,8 +51,7 @@ if driftspecs.correctz
     if ~isempty(activenotif)
         zjumps.source = 'notification file (activenotif)';
     elseif isfield(driftspecs, 'zjump_detect') && driftspecs.zjump_detect
-        [jf, zjumps] = find_z_jumps(data.data{cull_channel}, driftspecs, record);
-        zjumps.source = 'found in the data (find_z_jumps)';
+        [jf, zjumps] = z_jumps_found_or_reused(data.data{cull_channel}, driftspecs, record);
         activenotif = struct('jump_frames', jf, 'exclude', driftspecs.zjump_exclude);
     end
     [aligned.data{cull_channel}, drift_info] = compute_drift_meanshift_3D(data.data{cull_channel}, driftspecs, record, activenotif);
@@ -136,3 +143,62 @@ for k = find(drop(:))'
         end
     end
 end
+
+function [jf, zjumps] = z_jumps_found_or_reused(d, driftspecs, record)
+% z jumps found earlier (record.drift_info.zjumps) if they still apply, else
+% find_z_jumps
+key = zjump_key(d, driftspecs);
+prev = [];
+if isfield(record, 'drift_info') && isstruct(record.drift_info) && isfield(record.drift_info, 'zjumps') ...
+        && isstruct(record.drift_info.zjumps) && isfield(record.drift_info.zjumps, 'key')
+    prev = record.drift_info.zjumps;
+end
+reuse_any = isfield(driftspecs, 'zjump_reuse') && driftspecs.zjump_reuse;
+why = 'no z jumps found earlier';
+if ~isempty(prev)
+    same_settings = isequal(prev.key.settings, key.settings);
+    same_data = isequal(prev.key.data, key.data);
+    same_length = prev.key.data(1) == key.data(1);
+    if same_settings && (same_data || (reuse_any && same_length))
+        jf = prev.jump_frames;
+        zjumps = prev;
+        how = 'same data';
+        if ~same_data, how = 'data changed, reused as set in the drift settings'; end
+        zjumps.source = sprintf('reused (found %s; %s)', char(prev.found), how);
+        if isempty(jf)
+            fprintf('z jumps: none, as found on %s (reused: %s)\n', char(prev.found), how);
+        else
+            fprintf('z jumps: reused the %d found on %s (%s): frames %s\n', numel(jf), char(prev.found), ...
+                how, mat2str(jf));
+        end
+        return
+    elseif ~same_settings
+        why = 'the jump search settings changed';
+    elseif ~same_length
+        why = 'the number of frames changed';
+    else
+        why = 'the data changed';
+    end
+end
+fprintf('z jumps: searching (%s)\n', why);
+[jf, zjumps] = find_z_jumps(d, driftspecs, record);
+zjumps.source = 'found in the data (find_z_jumps)';
+zjumps.key = key;
+zjumps.found = datetime;
+
+function key = zjump_key(d, s)
+% what the jump search depends on (find_z_jumps): its own settings, the
+% meanshift settings it inherits, and the data
+names = {'zjump_min', 'zjump_direction', 'zjump_bin_frames', 'rmax', 'delta_broad', ...
+    'delta_narrow_ratio', 'broadsweep', 'outlier_error', 'downsample_flag', 'points_per_frame', ...
+    'units', 'channel'};
+for k = 1:numel(names)
+    if isfield(s, names{k}), key.settings.(names{k}) = s.(names{k}); else, key.settings.(names{k}) = []; end
+end
+if ~(isfield(s, 'downsample_flag') && s.downsample_flag)
+    key.settings.points_per_frame = [];   % (not used)
+end
+d = reshape(d', 1, []);
+n = arrayfun(@(q) numel(q.x), d);
+x = [d.x]; z = [d.z];
+key.data = [numel(d), sum(n), sum(n.*(1:numel(n))), round(sum(double(x))), round(sum(double(z)))];
