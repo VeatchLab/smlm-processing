@@ -65,8 +65,17 @@ req = struct('autods3d_dir', lab_path(setup.autods3d_dir), 'model_dir', lab_path
 fid = fopen([tmp, '.json'], 'w'); fwrite(fid, jsonencode(req), 'char'); fclose(fid);
 script = fullfile(fileparts(mfilename('fullpath')), 'cnn_fit.py');
 cmd = sprintf('"%s" -s -E -B -W ignore::SyntaxWarning "%s" "%s"', lab_path(setup.python), script, [tmp, '.json']);
-if system(cmd, '-echo') ~= 0 || ~isfile([tmp, '.csv'])
-    error('cnn_fit_images:python', 'cnn_fit_images: the Python step failed (see the messages above).');
+for attempt = 1:2 % the Python step occasionally dies while starting (GPU/memory); try again once
+    status = system(cmd, '-echo');
+    if status == 0 && isfile([tmp, '.csv'])
+        break
+    end
+    if attempt == 1
+        fprintf(2, '\ncnn_fit_images: the Python step stopped (exit code %d); trying again\n', status);
+        pause(5);
+    else
+        error('cnn_fit_images:python', 'cnn_fit_images: the Python step failed twice (exit code %d; see above).', status);
+    end
 end
 R = readmatrix([tmp, '.csv']);
 vars = {'image', 'x_px', 'y_px', 'z_nm', 'score', 'edge_px'};
