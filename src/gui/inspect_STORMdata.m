@@ -1058,9 +1058,17 @@ end
 t = sprintf('channel %d, movies %s-%s, frames %s-%s', chan, ...
     get(handles.firstmovie_edit, 'String'), get(handles.lastmovie_edit, 'String'), ...
     get(handles.firstframe_edit, 'String'), get(handles.lastframe_edit, 'String'));
+% brightness by count: voxels of the average map's pixel size in x, y (twice
+% that in z, which is less precise), and its min. count
+ps = str2double(get(handles.avg_psize_edit, 'String'));
+if ~(ps > 0), ps = 2*handles.istruct.psize; end
+vz = 2*ps;
+if ~strcmp(handles.istruct.units, 'nm'), vz = 100; end % (z is in nm)
+mincount = round(str2double(get(handles.avg_mincount_edit, 'String')));
+if ~(mincount >= 1), mincount = 1; end
 try
     view_localizations_3d(x(in), y(in), z(in), 'Units', handles.istruct.units, ...
-        'Colormap', map, 'CLim', clim, 'Title', t);
+        'Colormap', map, 'CLim', clim, 'Title', t, 'VoxelSize', [ps vz], 'MinCount', mincount);
 catch ME
     errordlg(ME.message, '3D view', 'modal');
 end
