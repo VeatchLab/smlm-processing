@@ -41,7 +41,9 @@ function [M, info] = field_map_from_beads(snake_dirs, zstack_dirs, psf_dir, mode
 %    default [500 1550 500 1550]), 'AOI', 'Scale' (image scale into the
 %    model's training brightness, default 0.3), 'MinScore' (150), 'Fits'
 %    (a .mat from a previous run: skips the CNN fitting), 'SaveFits' (.mat
-%    file to keep the fits), 'OutputFile', 'MapId'.
+%    file to keep the fits), 'OutputFile', 'MapId', 'CoverageMargin' (px,
+%    default 25: the map is NaN outside the convex outline of the beads plus
+%    this margin, where the polynomials would extrapolate; -1 = everywhere).
 %
 %    INFO has the fits, residuals and the cross-checks.
 %
@@ -57,6 +59,7 @@ p.addParameter('Fits', '');
 p.addParameter('SaveFits', '');
 p.addParameter('OutputFile', '');
 p.addParameter('MapId', '');
+p.addParameter('CoverageMargin', 25);
 p.parse(varargin{:});
 o = p.Results;
 snake_dirs = cellstr(snake_dirs); zstack_dirs = cellstr(zstack_dirs);
@@ -111,6 +114,21 @@ M.dz_nm = reshape(Bm, ht, wd);
 M.dxdz_nm_per_um = reshape(dxyz(:, 1), ht, wd);
 M.dydz_nm_per_um = reshape(dxyz(:, 2), ht, wd);
 M.dzdz = reshape(Bz, ht, wd);
+% only where there were beads: inside the convex outline of the beads of the
+% z map (plus 'CoverageMargin' px); outside, the polynomials extrapolate, so
+% the map is NaN there (apply_field_correction drops those localizations)
+coverage = true(ht, wd);
+if o.CoverageMargin >= 0
+    bx = accumarray(Z.L.bead, Z.L.x_px, [], @median); by = accumarray(Z.L.bead, Z.L.y_px, [], @median);
+    k = convhull(bx, by);
+    inside = inpolygon(cc, rr, bx(k), by(k));
+    near = bwdist(inside) <= o.CoverageMargin;
+    coverage = inside | near;
+    for f = {'dx_nm', 'dy_nm', 'dz_nm', 'dxdz_nm_per_um', 'dydz_nm_per_um', 'dzdz'}
+        M.(f{1})(~coverage) = NaN;
+    end
+end
+M.coverage_fraction = mean(coverage(:));
 M.nm_per_px = psize;
 M.camera_aoi_left_top_one_based = int32(lt);
 [~, mname] = fileparts(char(model_dir));
@@ -128,11 +146,11 @@ if ~isempty(o.OutputFile)
     save(o.OutputFile, '-struct', 'M');
     fprintf('field_map_from_beads: wrote %s\n', o.OutputFile);
 end
-mag = @(a, b) hypot(a(:), b(:));
-fprintf(['field_map_from_beads: xy bias at z = 0 up to %.0f nm (rms %.0f); xy per um z up to %.0f nm; ' ...
-    'z bias %.0f nm peak to peak; z scale %.3f to %.3f; stage pixel size %.2f / %.2f nm\n'], ...
-    max(mag(M.dx_nm, M.dy_nm)), rms(mag(M.dx_nm, M.dy_nm)), max(mag(M.dxdz_nm_per_um, M.dydz_nm_per_um)), ...
-    max(M.dz_nm(:)) - min(M.dz_nm(:)), 1 + min(M.dzdz(:)), 1 + max(M.dzdz(:)), M.stage_pixel_nm);
+mag = @(a, b) hypot(a(coverage), b(coverage));
+fprintf(['field_map_from_beads: %.0f%% of the AOI covered by beads; there: xy bias at z = 0 up to %.0f nm (rms %.0f); ' ...
+    'xy per um z up to %.0f nm; z bias %.0f nm peak to peak; z scale %.3f to %.3f; stage pixel size %.2f / %.2f nm\n'], ...
+    100*M.coverage_fraction, max(mag(M.dx_nm, M.dy_nm)), rms(mag(M.dx_nm, M.dy_nm)), max(mag(M.dxdz_nm_per_um, M.dydz_nm_per_um)), ...
+    max(M.dz_nm(coverage)) - min(M.dz_nm(coverage)), 1 + min(M.dzdz(coverage)), 1 + max(M.dzdz(coverage)), M.stage_pixel_nm);
 info = struct('fits', S, 'xy', X, 'z', Z);
 end
 
@@ -141,6 +159,7 @@ end
 function [L, R] = fit_snake_images(dirs, model_dir, camspec, gain, o)
 L = table(); R = table(); nimg = 0;
 for k = 1:numel(dirs)
+    lt = aoi_left_top(dirs{k});
     lv = dir(fullfile(dirs{k}, 'xy_snake', 'level_*'));
     for l = 1:numel(lv)
         r = dir(fullfile(lv(l).folder, lv(l).name, '0*.mat'));
@@ -152,13 +171,14 @@ for k = 1:numel(dirs)
             a = double(readTiffFast(fullfile(r(j).folder, rec.file)));
             if n == 0, I = zeros(size(a, 1), size(a, 2), numel(r), 'single'); end
             n = n + 1;
-            I(:, :, n) = calibrate_scmos(a, camspec, struct('cropdims', [1 size(a, 1) 1 size(a, 2)], 'exposure', rec.exposure_s));
+            I(:, :, n) = calibrate_scmos(a, camspec, struct('cropdims', aoi_cropdims(lt, a), 'exposure', rec.exposure_s));
             off = sscanf(regexprep(lv(l).name, '.*offset_', ''), '%f');
             recs = [recs; table(nimg + n, k, l, off, string(rec.role), (rec.preXYZ_um(1:2) + rec.postXYZ_um(1:2))/2, ...
                 rec.measuredColRow_px(:)', 'VariableNames', {'image', 'fov', 'level', 'level_offset_nm', 'role', ...
                 'stage_um', 'measured_colrow_px'})]; %#ok<AGROW>
         end
-        Li = cnn_fit_images(I(:, :, 1:n)*o.Scale, model_dir, gain, 'Region', o.Region);
+        Li = cnn_fit_images(I(:, :, 1:n)*o.Scale, model_dir, gain, 'Region', image_region(o.Region, lt, I));
+        Li = to_sensor(Li, lt);
         Li.image = Li.image + nimg;
         L = [L; Li]; R = [R; recs]; %#ok<AGROW>
         nimg = nimg + n;
@@ -171,6 +191,7 @@ function [L, F] = fit_zstack_images(dirs, model_dir, camspec, gain, o)
 L = table(); F = table(); nimg = 0;
 for k = 1:numel(dirs)
     m = load(fullfile(dirs{k}, 'zstack_metadata.mat')); md = m.metadata;
+    lt = aoi_left_top(dirs{k});
     ok = find(md.planeCompleted(:)' & ~cellfun(@isempty, md.files(:)'));
     for b0 = 1:41:numel(ok)
         blk = ok(b0:min(b0 + 40, numel(ok)));
@@ -178,9 +199,10 @@ for k = 1:numel(dirs)
         for j = 1:numel(blk)
             a = double(readTiffFast(fullfile(dirs{k}, strrep(md.files{blk(j)}, '\', filesep))));
             if j == 1, I = zeros(size(a, 1), size(a, 2), numel(blk), 'single'); end
-            I(:, :, j) = calibrate_scmos(a, camspec, struct('cropdims', [1 size(a, 1) 1 size(a, 2)], 'exposure', md.camera.exposure));
+            I(:, :, j) = calibrate_scmos(a, camspec, struct('cropdims', aoi_cropdims(lt, a), 'exposure', md.camera.exposure));
         end
-        Li = cnn_fit_images(I*o.Scale, model_dir, gain, 'Region', o.Region);
+        Li = cnn_fit_images(I*o.Scale, model_dir, gain, 'Region', image_region(o.Region, lt, I));
+        Li = to_sensor(Li, lt);
         Li.image = Li.image + nimg;
         L = [L; Li]; %#ok<AGROW>
         idx = b0:b0 + numel(blk) - 1;
@@ -189,6 +211,30 @@ for k = 1:numel(dirs)
     end
     fprintf('  z-stack %d: %d frames, %d localizations so far\n', k, numel(ok), height(L));
 end
+end
+
+function lt = aoi_left_top(stackdir)
+% [left top] sensor pixel of the camera AOI of a z-stack folder (its
+% zstack_metadata; the snake images there use the same AOI)
+m = load(fullfile(stackdir, 'zstack_metadata.mat'), 'metadata');
+lt = double([m.metadata.camera.AOILeft, m.metadata.camera.AOITop]);
+end
+
+function cd = aoi_cropdims(lt, a)
+% sensor rows and columns of an image of the AOI (for calibrate_scmos)
+cd = [lt(2), lt(2) + size(a, 1) - 1, lt(1), lt(1) + size(a, 2) - 1];
+end
+
+function r = image_region(region, lt, I)
+% the fitted region (sensor [r1 r2 c1 c2]) in image pixels, inside the image
+r = [max(1, region(1) - lt(2) + 1), min(size(I, 1), region(2) - lt(2) + 1), ...
+     max(1, region(3) - lt(1) + 1), min(size(I, 2), region(4) - lt(1) + 1)];
+end
+
+function L = to_sensor(L, lt)
+% image pixels -> sensor pixels
+L.x_px = L.x_px + lt(1) - 1;
+L.y_px = L.y_px + lt(2) - 1;
 end
 
 function X = selfcal(S, o, pxum)
