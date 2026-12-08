@@ -222,9 +222,15 @@ for i = 1:numel(fnames)
     end
 
     handles.(snames{i}) = s;
-    
+
     update_geo_text(handles, record);
-        
+
+end
+
+% resolution: kept in the record (not a dataset file), so show it here
+st = resolution_status(record);
+if ~isempty(st)
+    handles.resolution_text.String = st;
 end
 
 handles.last_save_date = datetime;
@@ -718,7 +724,6 @@ end
 record = handles.record;
 options = handles.record.res_specs;
 
-st = 'Done: ';
 for i=1:length(data)
     fprintf('Resolution [%4.0f s]: channel %d (%s)\n', toc(t0), i, record.SPspecs(i).fit_method);
     switch record.SPspecs(i).fit_method
@@ -731,7 +736,6 @@ for i=1:length(data)
                 errordlg(ME.message, 'Resolution', 'modal');
                 rethrow(ME);
             end
-            st = [st 'chan' num2str(i) '=' num2str(res{i}, 2) final.units '. '];
         case {'spline', 'cnn'} % 3D: published method extended to z
             try
                 [res{i}, info{i}] = calc_resolution_lsf_3d(data{i}, record, options);
@@ -741,14 +745,13 @@ for i=1:length(data)
                 errordlg(ME.message, 'Resolution', 'modal');
                 rethrow(ME);
             end
-            st = [st 'sxy=' num2str(res{i}(1), 2) final.units ', ' ...
-                'sz=' num2str(res{i}(2), 2) final.units '. '];
     end
 end
 
 record.resolution = res;
 record.resolution_info = info;
 record.res_specs = handles.record.res_specs;
+st = resolution_status(record, final.units);
 handles.resolution_text.String = st;
 fprintf('Resolution [%4.0f s]: %s\n', toc(t0), st);
 drawnow
@@ -842,6 +845,28 @@ for i = 1:numel(how_used)
     end
 end
 drawnow
+
+function st = resolution_status(record, units)
+% text for the "Resolution" status from record.resolution ('' if none yet):
+% one value for 2D channels, x-y and z for 3D channels
+if nargin < 2, units = 'nm'; end   % (the final localizations are in nm)
+st = '';
+if ~isfield(record, 'resolution') || isempty(record.resolution) || ~iscell(record.resolution)
+    return
+end
+st = 'Done: ';
+for i = 1:numel(record.resolution)
+    r = record.resolution{i};
+    if isempty(r) || ~isnumeric(r)
+        continue
+    end
+    is3d = i <= numel(record.SPspecs) && any(strcmp(record.SPspecs(i).fit_method, {'spline', 'cnn'}));
+    if is3d && numel(r) >= 2
+        st = [st 'sxy=' num2str(r(1), 2) units ', sz=' num2str(r(2), 2) units '. ']; %#ok<AGROW>
+    else
+        st = [st 'chan' num2str(i) '=' num2str(r(1), 2) units '. ']; %#ok<AGROW>
+    end
+end
 
 function res = record_resolution(record)
 % record.resolution, or [] if the resolution has not been calculated
