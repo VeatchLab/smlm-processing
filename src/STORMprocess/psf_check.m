@@ -1,5 +1,7 @@
 function [S, T] = psf_check(recdir, varargin)
 % PSF_CHECK does a model's PSF explain the data? (AutoDS3D 'cnn' fits)
+%    S = PSF_CHECK uses the record in the current folder; options can be
+%    given without a folder too, e.g. PSF_CHECK('Movies', [1 15 30]).
 %    S = PSF_CHECK(RECDIR) uses the record in folder RECDIR (record.mat and
 %    its fits file, fitted with fit method 'cnn') and its movies. For
 %    isolated localizations (no other one within 25 px in the same frame),
@@ -35,6 +37,14 @@ function [S, T] = psf_check(recdir, varargin)
 %    S: summary per model (table); T: one row per patch.
 %
 %    See also CNN_FIT_MOVIE, FIELD_MAP_FROM_BEADS.
+opts = {'Models', 'Movies', 'Channel', 'NMax', 'FitsFile', 'Plot'};
+if nargin < 1 || isempty(recdir)
+    recdir = pwd;                                   % the current folder
+elseif (ischar(recdir) || isstring(recdir)) && any(strcmpi(char(recdir), opts))
+    varargin = [{recdir}, varargin];                % options without a folder
+    recdir = pwd;
+end
+recdir = char(recdir);
 p = inputParser;
 p.addParameter('Models', {});
 p.addParameter('Movies', 1:3);
