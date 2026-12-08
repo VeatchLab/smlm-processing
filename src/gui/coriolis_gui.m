@@ -47,6 +47,7 @@ end
 function coriolis_gui_OpeningFcn(hObject, ~, handles, varargin)
 handles.output = hObject;
 handles = add_field_correction_button(handles);
+handles = add_show_drift_button(handles);
 guidata(hObject, handles);
 
 handles.datasets = {'fits', 'transformed', 'dilated', 'culled', 'final', 'grouped'};
@@ -151,9 +152,9 @@ end
 
 % see if you can apply_shifts
 if isfield(record, 'drift_info') && ~isempty(record.drift_info)
-    set(handles.apply_drift_button, 'Enable', 'on');
+    set([handles.apply_drift_button, handles.show_drift_button], 'Enable', 'on');
 else
-    set(handles.apply_drift_button, 'Enable', 'off');
+    set([handles.apply_drift_button, handles.show_drift_button], 'Enable', 'off');
 end
 % enable/disable transform stuff depending on record.transform_channel
 tform_uielements_enable_disable(handles);
@@ -573,7 +574,7 @@ drawnow;
 [handles.final, handles.record.drift_info] = compute_drift_block(culled, handles.record);
 
 guidata(hObject, handles);
-set(handles.apply_drift_button, 'Enable', 'on');
+set([handles.apply_drift_button, handles.show_drift_button], 'Enable', 'on');
 set(handles.final_stat, 'String', {'done', char(handles.final.date)});
 
 function apply_drift_button_Callback(hObject, ~, handles)
@@ -890,6 +891,36 @@ guidata(hObject, handles);
 % --- field correction (map of position errors across the camera, see
 % apply_field_correction): button in the geometry panel; applied in the
 % geometry step after the conversion to nm
+function handles = add_show_drift_button(handles)
+% "Show Drift" next to the apply button (made half as wide: "Apply Existing")
+b = handles.apply_drift_button;
+u = get(b, 'Units');
+set(b, 'Units', 'normalized');
+pos = get(b, 'Position');
+gap = 0.02*pos(3);
+w = (pos(3) - gap)/2;
+set(b, 'Position', [pos(1), pos(2), w, pos(4)], 'String', 'Apply Existing', ...
+    'Tooltip', 'apply the stored drift correction to the culled data');
+handles.show_drift_button = uicontrol(get(b, 'Parent'), 'Style', 'pushbutton', 'Units', 'normalized', ...
+    'Position', [pos(1) + w + gap, pos(2), w, pos(4)], 'String', 'Show Drift', ...
+    'FontUnits', get(b, 'FontUnits'), 'FontSize', get(b, 'FontSize'), 'Enable', get(b, 'Enable'), ...
+    'Tag', 'show_drift_button', 'Tooltip', 'plot the drift stored in the record (record.drift_info)', ...
+    'Callback', @(h, e) show_drift_button_Callback(h, e, guidata(h)));
+set(b, 'Units', u);
+
+function show_drift_button_Callback(~, ~, handles)
+if ~isfield(handles.record, 'drift_info') || isempty(handles.record.drift_info)
+    errordlg('This record has no drift correction yet.', 'Show Drift', 'modal');
+    return
+end
+label = '';
+if isfield(handles, 'here'), label = handles.here; end   % the dataset folder
+try
+    plot_drift_info(handles.record.drift_info, label);
+catch ME
+    errordlg(ME.message, 'Show Drift', 'modal');
+end
+
 function handles = add_field_correction_button(handles)
 p = get(handles.choose_transform_button, 'Parent');
 handles.field_correction_button = uicontrol(p, 'Style', 'pushbutton', 'Units', 'normalized', ...
