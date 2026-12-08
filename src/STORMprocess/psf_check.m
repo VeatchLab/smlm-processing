@@ -27,8 +27,8 @@ function [S, T] = psf_check(recdir, varargin)
 %    like the PSF at another height) is invisible here: that needs beads
 %    (field_map_from_beads).
 %
-%    Options: 'Models' (cell array of model folders; default: the record's
-%    model and the lab models DH_beads_20261204, B06_drift_corrected_20261203),
+%    Options: 'Models' (cell array of model folders to compare; default: the
+%    model the record was fitted with, record.SPspecs.cnn_model_dir),
 %    'Movies' (default 1:3), 'Channel' (1), 'NMax' (patches, default 10000),
 %    'FitsFile' (default the record's fits_fname), 'Plot' (true).
 %
@@ -57,13 +57,18 @@ fits = F.data{o.Channel};
 cam = sp.camera_specs;
 models = o.Models;
 if isempty(models)
-    setup0 = cnn_setup();
-    lab = fullfile(lab_path(setup0.autods3d_dir), 'models');
-    models = {lab_path(sp.cnn_model_dir), fullfile(lab, 'DH_beads_20261204'), fullfile(lab, 'B06_drift_corrected_20261203')};
+    models = {sp.cnn_model_dir};   % the model the record was fitted with
 end
 models = cellfun(@(m) char(lab_path(m)), cellstr(models), 'UniformOutput', false);
 [~, iu] = unique(lower(strrep(models, '/', '\')), 'stable'); models = models(sort(iu));
-models = models(cellfun(@(m) isfile(fullfile(m, 'param.pickle')), models));
+found = cellfun(@(m) isfile(fullfile(m, 'param.pickle')), models);
+if ~all(found)
+    warning('psf_check:model', 'No model (param.pickle) in: %s', strjoin(models(~found), ', '));
+end
+models = models(found);
+if isempty(models)
+    error('psf_check:noModel', 'psf_check: none of the models were found.');
+end
 names = cellfun(@model_name, models, 'UniformOutput', false);
 fitname = model_name(lab_path(sp.cnn_model_dir));
 gain = 1;
