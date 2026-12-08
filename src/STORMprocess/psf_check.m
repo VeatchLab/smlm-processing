@@ -1,5 +1,7 @@
 function [S, T] = psf_check(recdir, varargin)
 % PSF_CHECK does a model's PSF explain the data? (AutoDS3D 'cnn' fits)
+%    S = PSF_CHECK uses the record in the current folder; options can be
+%    given without a folder too, e.g. PSF_CHECK('Movies', [1 15 30]).
 %    S = PSF_CHECK(RECDIR) uses the record in folder RECDIR (record.mat and
 %    its fits file, fitted with fit method 'cnn') and its movies. For
 %    isolated localizations (no other one within 25 px in the same frame),
@@ -27,14 +29,22 @@ function [S, T] = psf_check(recdir, varargin)
 %    like the PSF at another height) is invisible here: that needs beads
 %    (field_map_from_beads).
 %
-%    Options: 'Models' (cell array of model folders; default: the record's
-%    model and the lab models DH_beads_20261204, B06_drift_corrected_20261203),
+%    Options: 'Models' (cell array of model folders to compare; default: the
+%    model the record was fitted with, record.SPspecs.cnn_model_dir),
 %    'Movies' (default 1:3), 'Channel' (1), 'NMax' (patches, default 10000),
 %    'FitsFile' (default the record's fits_fname), 'Plot' (true).
 %
 %    S: summary per model (table); T: one row per patch.
 %
 %    See also CNN_FIT_MOVIE, FIELD_MAP_FROM_BEADS.
+opts = {'Models', 'Movies', 'Channel', 'NMax', 'FitsFile', 'Plot'};
+if nargin < 1 || isempty(recdir)
+    recdir = pwd;                                   % the current folder
+elseif (ischar(recdir) || isstring(recdir)) && any(strcmpi(char(recdir), opts))
+    varargin = [{recdir}, varargin];                % options without a folder
+    recdir = pwd;
+end
+recdir = char(recdir);
 p = inputParser;
 p.addParameter('Models', {});
 p.addParameter('Movies', 1:3);
@@ -57,13 +67,18 @@ fits = F.data{o.Channel};
 cam = sp.camera_specs;
 models = o.Models;
 if isempty(models)
-    setup0 = cnn_setup();
-    lab = fullfile(lab_path(setup0.autods3d_dir), 'models');
-    models = {lab_path(sp.cnn_model_dir), fullfile(lab, 'DH_beads_20261204'), fullfile(lab, 'B06_drift_corrected_20261203')};
+    models = {sp.cnn_model_dir};   % the model the record was fitted with
 end
 models = cellfun(@(m) char(lab_path(m)), cellstr(models), 'UniformOutput', false);
 [~, iu] = unique(lower(strrep(models, '/', '\')), 'stable'); models = models(sort(iu));
-models = models(cellfun(@(m) isfile(fullfile(m, 'param.pickle')), models));
+found = cellfun(@(m) isfile(fullfile(m, 'param.pickle')), models);
+if ~all(found)
+    warning('psf_check:model', 'No model (param.pickle) in: %s', strjoin(models(~found), ', '));
+end
+models = models(found);
+if isempty(models)
+    error('psf_check:noModel', 'psf_check: none of the models were found.');
+end
 names = cellfun(@model_name, models, 'UniformOutput', false);
 fitname = model_name(lab_path(sp.cnn_model_dir));
 gain = 1;
