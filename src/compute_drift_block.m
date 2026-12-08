@@ -56,17 +56,12 @@ if driftspecs.correctz
     end
     [aligned.data{cull_channel}, drift_info] = compute_drift_meanshift_3D(data.data{cull_channel}, driftspecs, record, activenotif);
     drift_info.zjumps = zjumps;
-    plot_z_drift(drift_info);
 else
     [aligned.data{cull_channel}, drift_info] = compute_drift_meanshift_2D(data.data{cull_channel}, driftspecs, record);
 end
 
 % (own figures and axes, so nothing is drawn into the coriolis window)
-ax = axes(figure('Name', 'XY drift'));
-errorbar(ax, drift_info.drift(:,1), drift_info.drift(:,2), drift_info.stderr(:,2), drift_info.stderr(:,2), drift_info.stderr(:,1), drift_info.stderr(:,1), 'b-o')
-xlabel(ax, 'X-Drift (nm)')
-ylabel(ax, 'Y-Drift (nm)')
-axis(ax, 'equal')
+plot_drift_info(drift_info);
 
 if nchannels > 1
     for i=find((1:nchannels) ~= cull_channel)
@@ -84,49 +79,6 @@ aligned.produced_by = 'compute_drift';
 aligned.units = 'nm';
 aligned.drift_info = drift_info;
 
-
-function plot_z_drift(di)
-% z drift with the segment edges (z jumps); with find_z_jumps, also the step
-% size it found at each time bin edge
-t = di.timings_frames(:);
-zj = [];
-if isfield(di, 'zjumps')
-    zj = di.zjumps;
-end
-detected = isstruct(zj) && isfield(zj, 'rough');
-fig = figure('Name', 'Z drift');
-if detected
-    ax = subplot(2, 1, 1, 'Parent', fig);
-else
-    ax = axes(fig);
-end
-errorbar(ax, di.midtiming_frames, di.drift(:,3), di.stderr(:,3), 'bo')
-hold(ax, 'on');
-plot(ax, t, di.zfit, 'b-')
-starts = cellfun(@(s) s(1), di.segments(2:end));
-if ~isempty(starts)
-    xline(ax, t(starts), '--m');
-end
-xlabel(ax, 'frame');
-ylabel(ax, 'z drift (nm)');
-if numel(di.segments) > 1
-    title(ax, sprintf('%d z jumps (%s); frames next to them left out', ...
-        numel(di.segments) - 1, zj.source), 'Interpreter', 'none');
-end
-if detected
-    ax2 = subplot(2, 1, 2, 'Parent', fig);
-    r = zj.rough;
-    stem(ax2, r.edges, r.step, 'k', 'Marker', 'none');
-    hold(ax2, 'on');
-    yline(ax2, zj.options.min_jump*[-1 1], ':b');
-    if ~isempty(zj.jump_frames)
-        xline(ax2, zj.jump_frames, '--m');
-    end
-    xlabel(ax2, 'frame');
-    ylabel(ax2, 'step (nm)');
-    title(ax2, sprintf('z jump search: step at each %d-frame bin edge (threshold %g)', ...
-        zj.options.bin_frames, zj.options.min_jump));
-end
 
 
 function data = empty_frames(data, drop)
