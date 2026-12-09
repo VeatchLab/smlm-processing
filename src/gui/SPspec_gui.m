@@ -67,19 +67,26 @@ set(handles.channel_menu, 'Value', handles.channel);
 
 handles.cameras = {'emccd', 'scmos'};
 set(handles.cam_type_menu, 'String', handles.cameras);
-% sCMOS: button for the per-pixel calibration file (next to the camera type)
-tp = get(handles.cam_type_menu, 'Position');
-lp = get(handles.text15, 'Position'); % the "Type:" label
-set(handles.text15, 'Position', [lp(1), lp(2), 0.25, lp(4)]);
-set(handles.cam_type_menu, 'Position', [0.29, tp(2), 0.3, tp(4)]);
-handles.cam_cal_button = uicontrol(get(handles.cam_type_menu, 'Parent'), 'Style', 'pushbutton', ...
-    'Units', 'normalized', 'Position', [0.6, tp(2), tp(1) + tp(3) - 0.6, tp(4)], ...
-    'String', 'calibration...', 'Tag', 'cam_cal_button', ...
-    'FontUnits', get(handles.cam_name_edit, 'FontUnits'), 'FontSize', get(handles.cam_name_edit, 'FontSize'), ...
-    'Callback', @(h, e) cam_cal_button_Callback(h, e, guidata(h)));
+% Controls added in code, once per window: when the window is already open
+% (a singleton GUIDE window is reused), they are there already, and moving
+% the camera menu again would give the calibration button a negative width.
+if ~(isfield(handles, 'cam_cal_button') && isgraphics(handles.cam_cal_button))
+    % sCMOS: button for the per-pixel calibration file (next to the camera type)
+    tp = get(handles.cam_type_menu, 'Position');
+    lp = get(handles.text15, 'Position'); % the "Type:" label
+    set(handles.text15, 'Position', [lp(1), lp(2), 0.25, lp(4)]);
+    set(handles.cam_type_menu, 'Position', [0.29, tp(2), 0.3, tp(4)]);
+    handles.cam_cal_button = uicontrol(get(handles.cam_type_menu, 'Parent'), 'Style', 'pushbutton', ...
+        'Units', 'normalized', 'Position', [0.6, tp(2), tp(1) + tp(3) - 0.6, tp(4)], ...
+        'String', 'calibration...', 'Tag', 'cam_cal_button', ...
+        'FontUnits', get(handles.cam_name_edit, 'FontUnits'), 'FontSize', get(handles.cam_name_edit, 'FontSize'), ...
+        'Callback', @(h, e) cam_cal_button_Callback(h, e, guidata(h)));
+end
 
 handles = init_filenames(handles);
-handles = add_cnn_panel(handles);
+if ~(isfield(handles, 'cnn_panel') && isgraphics(handles.cnn_panel))
+    handles = add_cnn_panel(handles);
+end
 if isequal(handles.specs(1).channel_dims, [1 512 1 512]) % default: use the sCMOS movie's area
     handles = scmos_channel_dims(handles, handles.all_fnames);
 end
