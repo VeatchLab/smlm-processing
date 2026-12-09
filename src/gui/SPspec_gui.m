@@ -259,6 +259,10 @@ files = setdiff(files, handles.all_fnames, 'stable');
 newdata = [files(:), repmat({true}, numel(files), handles.nchan)];
 newdata = vertcat(get(handles.fnames_table, 'Data'), newdata);
 set(handles.fnames_table, 'Data', newdata);
+% the file list first: scmos_channel_dims redraws the table from
+% handles.all_fnames (it used to be the list from before these files, so
+% sCMOS movies with a timestamp file vanished from the table again)
+handles = update_fnames_from_table(handles);
 handles = scmos_channel_dims(handles, files);
 
 function handles = scmos_channel_dims(handles, files)
