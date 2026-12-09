@@ -20,9 +20,13 @@ function R = check_model_with_beads(beads, model_dir, varargin)
 %       (heldout_summary.csv in MODEL_DIR).
 %    3. The PSF shape: each new plane vs the model's own PSF (correlation at
 %       the best-matching z).
+%    The z scale is judged against the same model on its own training PSF
+%    (found through run.json): even on matched data the network gives a z
+%    scale slightly below 1 (~0.99).
 %    Verdict: retrain if the remaining error of the mean images is more than
 %    'MaxRatio' (1.5) times the model's own AND more than 'MinExtra' (5) nm
-%    worse, or if the z scale is off by more than 'MaxScale' (0.02 = 2%).
+%    worse, or if the z scale differs from the model's own by more than
+%    'MaxScale' (0.02 = 2%).
 %    The field correction map is not checked.
 %
 %    Options: 'Region' ([769 1280 769 1280]), 'ZGrid' (default: -950:50:950,
@@ -80,33 +84,26 @@ else
     if ~made, error('check_model_with_beads:psf', 'Could not make the PSF.'); end
 end
 
-% ---- the model on it (Python)
+% ---- the model on the new beads, and on its own training PSF (baseline:
+% even on matched data the network gives a z scale slightly below 1)
 setup = cnn_setup();
-tmp = [tempname, '_checkmodel'];
-cleanup = onCleanup(@() cellfun(@(e) delete_if([tmp, e]), {'.json', '_planes.csv', '_shape.csv', '_info.json'}));
-req = struct('autods3d_dir', lab_path(setup.autods3d_dir), 'model_dir', model_dir, 'psf_dir', psfdir, ...
-    'threshold', o.Threshold, 'device', setup.device, 'output', [tmp, '_planes.csv'], ...
-    'shape_output', [tmp, '_shape.csv'], 'info_output', [tmp, '_info.json']);
-fid = fopen([tmp, '.json'], 'w'); fwrite(fid, jsonencode(req), 'char'); fclose(fid);
-script = fullfile(fileparts(which('cnn_fit_images')), 'check_model_psf.py');
-cmd = sprintf('"%s" -s -E -B -W ignore "%s" "%s"', lab_path(setup.python), script, [tmp, '.json']);
-if system(cmd, '-echo') ~= 0
-    error('check_model_with_beads:python', 'The Python step failed (see above).');
-end
-T = readtable([tmp, '_planes.csv']);
-Sh = readtable([tmp, '_shape.csv']);
-info = jsondecode(fileread([tmp, '_info.json']));
-zr = info.zrange_nm(:)';
-
-% ---- the numbers
-inr = T.label_nm >= zr(1) & T.label_nm <= zr(2);
-[mi, si] = deal(T.exposure == 0 & inr, T.exposure > 0 & inr);
+S = score_psf(model_dir, psfdir, o, setup);
+T = S.T; Sh = S.Sh; zr = S.zr; mi = S.mi; si = S.si;
 R = struct();
 R.model = model_dir; R.psf_dir = psfdir; R.model_zrange_nm = zr;
-R.mean = fit_one(T(mi, :));
-R.single = fit_one(T(si, :));
+R.planes_used_nm = S.planes_used_nm;
+R.mean = S.mean; R.single = S.single;
 own = own_errors(model_dir);
 R.own_mean_rmse_nm = own(1); R.own_single_rmse_nm = own(2);
+R.baseline_scale = NaN; R.baseline_psf = training_psf(model_dir);
+if ~isempty(R.baseline_psf)
+    fprintf('check_model_with_beads: baseline: the model on its own training PSF (%s)\n', R.baseline_psf);
+    Bs = score_psf(model_dir, R.baseline_psf, o, setup);
+    R.baseline_scale = Bs.mean.scale;
+    R.baseline_rmse_nm = Bs.mean.rmse_nm;
+end
+base = R.baseline_scale; if ~isfinite(base), base = 1; end
+R.relative_scale = R.mean.scale/base;
 if ~isempty(Sh)
     u = Sh.label_nm >= zr(1) & Sh.label_nm <= zr(2);
     R.shape_correlation = median(Sh.correlation(u));
@@ -121,8 +118,9 @@ reasons = {};
 if isfinite(limit) && R.mean.rmse_nm > limit
     reasons{end + 1} = sprintf('remaining error %.1f nm > %.1f nm (own held-out %.1f nm)', R.mean.rmse_nm, limit, R.own_mean_rmse_nm);
 end
-if abs(R.mean.scale - 1) > o.MaxScale
-    reasons{end + 1} = sprintf('z scale %.3f (off by more than %.0f%%)', R.mean.scale, 100*o.MaxScale);
+if abs(R.relative_scale - 1) > o.MaxScale
+    reasons{end + 1} = sprintf('z scale %.3f, %.1f%% off the model''s own %.3f (limit %.0f%%)', R.mean.scale, ...
+        100*(R.relative_scale - 1), base, 100*o.MaxScale);
 end
 if R.mean.detected < 0.9
     reasons{end + 1} = sprintf('only %.0f%% of the planes detected', 100*R.mean.detected);
@@ -134,19 +132,22 @@ if R.retrain
     R.verdict = ['Train a new model: ' strjoin(reasons, '; ') '.'];
 else
     R.verdict = sprintf(['Keep the model: remaining error %.1f nm (own held-out %.1f nm, limit %.1f nm), ' ...
-        'z scale %.3f; only a z offset of %+.0f nm (arbitrary: z = 0 is set at each bead stack''s focus).'], ...
-        R.mean.rmse_nm, R.own_mean_rmse_nm, limit, R.mean.scale, R.mean.offset_nm);
+        'z scale %.3f (%+.1f%% vs the model''s own %.3f); only a z offset of %+.0f nm (arbitrary: z = 0 is set at ' ...
+        'each bead stack''s focus).'], R.mean.rmse_nm, R.own_mean_rmse_nm, limit, R.mean.scale, ...
+        100*(R.relative_scale - 1), base, R.mean.offset_nm);
 end
 R.planes = T; R.shape = Sh;
 
 fprintf('\ncheck_model_with_beads: %s on %s\n', model_dir, psfdir);
-fprintf('  model z range %+.0f to %+.0f nm; %d planes inside it\n', zr, nnz(mi));
+fprintf('  model z range %+.0f to %+.0f nm; %d planes used (labels %+.0f to %+.0f nm: inside the range after the offset)\n', ...
+    zr, nnz(mi), R.planes_used_nm);
 fprintf('  mean images:      offset %+6.1f nm, z scale %.3f, remaining error %5.1f nm (offset only: %5.1f), detected %3.0f%%  | own held-out %.1f nm\n', ...
     R.mean.offset_nm, R.mean.scale, R.mean.rmse_nm, R.mean.rmse_offset_only_nm, 100*R.mean.detected, R.own_mean_rmse_nm);
 fprintf('  single exposures: offset %+6.1f nm, z scale %.3f, remaining error %5.1f nm (offset only: %5.1f), detected %3.0f%%  | own held-out %.1f nm\n', ...
     R.single.offset_nm, R.single.scale, R.single.rmse_nm, R.single.rmse_offset_only_nm, 100*R.single.detected, R.own_single_rmse_nm);
 fprintf('  PSF shape vs the model''s own PSF: correlation %.3f (min %.3f) at the best z; z shift varies by %.0f nm (sd)\n', ...
     R.shape_correlation, R.shape_correlation_min, R.shape_shift_sd_nm);
+fprintf('  z scale relative to the model on its own training PSF (%.3f): %+.1f%%\n', base, 100*(R.relative_scale - 1));
 fprintf('  -> %s\n', R.verdict);
 
 if o.Plot
@@ -164,6 +165,51 @@ if o.Plot
     yline(ax, 0); yline(ax, [-1 1]*limit, ':r');
     xlabel(ax, 'label z (nm)'); ylabel(ax, 'after removing offset and scale (nm)'); grid(ax, 'on');
     title(ax, sprintf('remaining error %.1f nm (limit %.1f)', R.mean.rmse_nm, limit));
+end
+end
+
+function S = score_psf(model_dir, psfdir, o, setup)
+% the model on every plane of a PSF folder (check_model_psf.py), and the fits
+tmp = [tempname, '_checkmodel'];
+cleanup = onCleanup(@() cellfun(@(e) delete_if([tmp, e]), {'.json', '_planes.csv', '_shape.csv', '_info.json'}));
+req = struct('autods3d_dir', lab_path(setup.autods3d_dir), 'model_dir', model_dir, 'psf_dir', psfdir, ...
+    'threshold', o.Threshold, 'device', setup.device, 'output', [tmp, '_planes.csv'], ...
+    'shape_output', [tmp, '_shape.csv'], 'info_output', [tmp, '_info.json']);
+fid = fopen([tmp, '.json'], 'w'); fwrite(fid, jsonencode(req), 'char'); fclose(fid);
+script = fullfile(fileparts(which('cnn_fit_images')), 'check_model_psf.py');
+cmd = sprintf('"%s" -s -E -B -W ignore "%s" "%s"', lab_path(setup.python), script, [tmp, '.json']);
+if system(cmd, '-echo') ~= 0
+    error('check_model_with_beads:python', 'The Python step failed (see above).');
+end
+S.T = readtable([tmp, '_planes.csv']);
+S.Sh = readtable([tmp, '_shape.csv']);
+info = jsondecode(fileread([tmp, '_info.json']));
+S.zr = info.zrange_nm(:)';
+T = S.T; zr = S.zr;
+% Only planes that the model can reach: the labels have their own z = 0, so
+% they are first shifted by the offset (median over the central planes, where
+% clipping at the range ends cannot matter); planes within 50 nm of the ends
+% of the model's range after that shift are left out (the output piles up there).
+c0 = T.exposure == 0 & isfinite(T.prediction_nm) & abs(T.label_nm) <= 300;
+off0 = median(T.prediction_nm(c0) - T.label_nm(c0));
+if ~isfinite(off0), off0 = 0; end
+inr = T.label_nm + off0 >= zr(1) + 50 & T.label_nm + off0 <= zr(2) - 50;
+S.mi = T.exposure == 0 & inr; S.si = T.exposure > 0 & inr;
+S.planes_used_nm = [min(T.label_nm(S.mi)), max(T.label_nm(S.mi))];
+S.mean = fit_one(T(S.mi, :));
+S.single = fit_one(T(S.si, :));
+end
+
+function d = training_psf(model_dir)
+% the PSF folder the model was trained on (run.json of the training script), or ''
+d = '';
+f = fullfile(model_dir, 'run.json');
+if ~isfile(f), return, end
+try
+    r = jsondecode(fileread(f));
+    c = char(lab_path(fileparts(r.config.labels_csv)));
+    if isfile(fullfile(c, 'training_labels.csv')) && isfile(fullfile(c, 'bead_centered_410frames.tif')), d = c; end
+catch
 end
 end
 
