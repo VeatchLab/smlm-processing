@@ -68,18 +68,23 @@ p.addParameter('MinQuality', 0.85);
 p.addParameter('MaxExposures', 100);
 p.addParameter('Iterations', 50);
 p.addParameter('OutputDir', '');
+p.addParameter('StackData', []);   % stacks already read with read_bead_stack (same options)
+p.addParameter('KeepCrops', false); % also return the crops, labels and matches (psf.crops)
 p.parse(varargin{:});
 o = p.Results;
 if ischar(stackdirs) || isstring(stackdirs), stackdirs = cellstr(stackdirs); end
 R = o.Crop; W = 2*R + 1;
 psize = 6500/60; % nm (Zyla 4.2 PLUS, 60x)
 cal = load(lab_path(calibration_fname), 'summary');
-camspec = struct('type', 'scmos', 'calibration_fname', calibration_fname, 'add_read_var', false);
 
 % ---- read all stacks: crops of every isolated bead
-S = struct([]);
-for k = 1:numel(stackdirs)
-    S = [S, read_stack(stackdirs{k}, camspec, R, o)]; %#ok<AGROW>
+S = o.StackData;
+if isempty(S)
+    S = struct([]);
+    for k = 1:numel(stackdirs)
+        S = [S, read_bead_stack(stackdirs{k}, calibration_fname, 'Region', o.Region, ...
+            'MinSeparation', o.MinSeparation, 'Crop', R)]; %#ok<AGROW>
+    end
 end
 % all crops in one list: frame index (global), bead index (global)
 nst = numel(S);
@@ -128,6 +133,11 @@ for it = 1:o.Iterations
         'xy drift up to %.0f nm, %d of %d beads used; label change %.1f nm\n'], it, min(d), max(d), ...
         min(ob(usebead)), max(ob(usebead)), max(hypot(dxy(:, 1), dxy(:, 2)))*psize, nnz(usebead), nb, change);
     if change < 0.5 && it > 2, break, end
+    if ~any(usebead)
+        error('make_psf_from_beads:noBeads', ['No bead matches the PSF well enough (quality > %.2f; best %.2f): ' ...
+            'the beads change too much between passes (e.g. the focus drifted fast) to build a PSF.'], ...
+            o.MinQuality, max(qb));
+    end
 end
 z = stage(info.frame) + d(info.frame) + ob(info.bead);
 sh = shifts(info, dxy, pb, tb, z);
@@ -183,78 +193,16 @@ fprintf(['  PSF: %d planes (%+.0f to %+.0f nm), %d exposures per plane from %d b
 if ~isempty(o.OutputDir)
     write_outputs(psf, o.OutputDir);
 end
+if o.KeepCrops
+    % every crop of the beads in the region: drift-corrected and centred
+    % (single), its label z, the matched z and correlation, bead, frame, pass
+    psf.crops = struct('C', single(Cs), 'z_nm', z, 'matched_z_nm', zm, 'quality', qm, 'bead', info.bead, ...
+        'frame', info.frame, 'pass', info.pass, 'used', use);
+end
 end
 
 
 % ======================================================================
-function S = read_stack(stackdir, camspec, R, o)
-m = load(fullfile(stackdir, 'zstack_metadata.mat'));
-md = m.metadata;
-cam = md.camera;
-ok = find(md.planeCompleted(:)' & ~cellfun(@isempty, md.files(:)'));
-files = md.files(ok);
-nf = numel(ok);
-fwd = strcmp(md.scanDirection(ok), 'forward');
-cyc = md.cycleIndex(ok);
-nominal = 1e3*md.offsetZUm(ok);
-read = 1e3*mean(md.positionReadingsUm(ok, :), 2)';
-z0 = find(abs(nominal) < 1 & cyc == cyc(1) & fwd == fwd(1), 1);
-if isempty(z0), [~, z0] = min(abs(nominal)); end
-stage = read - read(z0);
-t = 86400*((md.captureCallStartedAt(ok) + md.captureCallEndedAt(ok))/2 - md.captureCallStartedAt(ok(1)));
-pass = (cyc - min(cyc))*2 + ~fwd + 1;     % 1, 2, ... in time order (forward then reverse)
-fprintf('  %s: %d frames, %d passes\n', stackdir, nf, numel(unique(pass)));
-
-% beads: blurred max projection of the first pass (the two lobes merge)
-mx = [];
-for j = find(pass == 1)
-    a = double(readTiffFast(fullfile(stackdir, strrep(files{j}, '\', filesep))));
-    if isempty(mx), mx = a; else, mx = max(mx, a); end
-end
-sm = imgaussfilt(mx - median(mx(:)), 5);
-b = 1.4826*median(abs(sm(:) - median(sm(:))));
-pk = imregionalmax(sm) & sm > max(150, 20*b);
-[r, c] = find(pk);
-Dm = pdist2([r c], [r c]); Dm(Dm == 0) = Inf; nn = min(Dm, [], 2);
-keep = nn > o.MinSeparation & r > R + 1 & c > R + 1 & r < size(mx, 1) - R & c < size(mx, 2) - R;
-r = r(keep); c = c(keep);
-srow = r + cam.AOITop - 1; scol = c + cam.AOILeft - 1;       % sensor coordinates
-inreg = srow >= o.Region(1) & srow <= o.Region(2) & scol >= o.Region(3) & scol <= o.Region(4);
-nb = numel(r);
-
-% crops, calibrated, background (median of the 2-px edge) subtracted
-W = 2*R + 1;
-C = zeros(W, W, nf, nb, 'single');
-for j = 1:nf
-    a = double(readTiffFast(fullfile(stackdir, strrep(files{j}, '\', filesep))));
-    for k = 1:nb
-        rr = r(k) - R:r(k) + R; cc = c(k) - R:c(k) + R;
-        ts = struct('cropdims', [srow(k) - R, srow(k) + R, scol(k) - R, scol(k) + R], 'exposure', cam.exposure);
-        x = calibrate_scmos(a(rr, cc), camspec, ts);
-        e = [reshape(x(1:2, :), 1, []), reshape(x(end-1:end, :), 1, []), reshape(x(:, 1:2), 1, []), reshape(x(:, end-1:end), 1, [])];
-        C(:, :, j, k) = x - median(e);
-    end
-end
-% check that the focus really moved: the beads must look different at the two
-% ends of the first pass (a stack where the stage readback moved but the
-% focus did not, e.g. with the focus lock on, is left out)
-i1 = find(pass == 1);
-[~, a1] = min(nominal(i1)); [~, a2] = max(nominal(i1));
-cends = zeros(nb, 1);
-for k = 1:nb
-    x1 = double(C(:, :, i1(a1), k)); x2 = double(C(:, :, i1(a2), k));
-    cc = corrcoef(x1(:), x2(:)); cends(k) = cc(2);
-end
-if nb > 0 && median(cends) > 0.95
-    warning('make_psf_from_beads:noFocusChange', ['%s: the beads look the same at %+.0f and %+.0f nm ' ...
-        '(correlation %.2f): the focus did not move with the stage readback. Stack left out.'], ...
-        stackdir, nominal(i1(a1)), nominal(i1(a2)), median(cends));
-    inreg(:) = false; nb = 0; C = C(:, :, :, []); r = r([]); c = c([]); srow = srow([]); scol = scol([]); inreg = inreg([]);
-end
-S = struct('dir', stackdir, 'C', C, 'r', r, 'c', c, 'srow', srow, 'scol', scol, 'inregion', inreg, ...
-    'nb', nb, 'nregion', nnz(inreg), 'stage', stage(:), 't', t(:), 'pass', pass(:), 'nominal', nominal(:), 'z0', z0);
-end
-
 function [C, info] = gather(S, regiononly)
 % stack the crops of all stacks (beads in the region if REGIONONLY) into one list
 W = size(S(1).C, 1);
