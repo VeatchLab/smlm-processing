@@ -141,7 +141,7 @@ P = psf_summary(psf, S);
 Cy = cycle_consistency(psf, S);
 
 % ---- 4. the PSF vs the models' training PSFs
-Mo = model_similarity(psf);
+if isempty(psf), Mo = compare_psf_with_models([], []); else, Mo = compare_psf_with_models(psf.mean, psf.z_nm); end
 
 % ---- verdict
 [verdict, msgs] = judge(A, S, Q, P, Cy, Mo, psf_error, o);
@@ -294,60 +294,6 @@ for k = 2:numel(cycles)
 end
 Cy.min_corr = min(Cy.corr(:), [], 'omitnan');
 Cy.median_corr = min(median(Cy.corr, 2, 'omitnan'));   % the worst cycle's median over planes
-end
-
-function Mo = model_similarity(psf)
-% the PSF vs the training PSF of every model with a run.json (best z shift)
-Mo = struct('name', {{}}, 'corr', [], 'min_corr', [], 'shift_nm', [], 'best', '', 'best_corr', NaN, ...
-    'best_curve', [], 'best_z_nm', []);
-if isempty(psf), return, end
-setup = cnn_setup();
-root = fullfile(char(lab_path(setup.autods3d_dir)), 'models');
-L = dir(fullfile(root, '*', 'run.json'));
-done = {};
-for k = 1:numel(L)
-    try
-        r = jsondecode(fileread(fullfile(L(k).folder, 'run.json')));
-        tif = char(lab_path(r.config.bead_tif));
-        lab = char(lab_path(r.config.labels_csv));
-    catch
-        continue
-    end
-    if ~isfile(tif) || any(strcmp(done, tif)), continue, end
-    done{end+1} = tif; %#ok<AGROW>
-    info = imfinfo(tif);
-    B = zeros(info(1).Height, info(1).Width, numel(info));
-    for i = 1:numel(info), B(:, :, i) = imread(tif, i); end
-    zb = 1e3*readtable(lab).training_z_um';
-    [c, mc, s, curve, zc] = best_alignment(double(psf.mean), psf.z_nm, B, zb);
-    [~, name] = fileparts(L(k).folder);
-    Mo.name{end+1} = name; Mo.corr(end+1) = c; Mo.min_corr(end+1) = mc; Mo.shift_nm(end+1) = s;
-    if ~(c <= Mo.best_corr)
-        Mo.best = name; Mo.best_corr = c; Mo.best_curve = curve; Mo.best_z_nm = zc;
-    end
-end
-end
-
-function [best, bmin, bs, curve, zc] = best_alignment(A, za, B, zb)
-% mean per-plane correlation of A and B after the best z shift (50 nm steps;
-% each stack's z = 0 is set by its own focus, so the shift is arbitrary)
-% (B is interpolated linearly in z, so its planes need not be on A's grid)
-best = -Inf; bmin = NaN; bs = NaN; curve = []; zc = [];
-[zb, o] = sort(zb(:)); zb = zb'; B = B(:, :, o);
-for s = -400:25:400
-    ia = find(za + s >= zb(1) & za + s <= zb(end));
-    if numel(ia) < 0.6*numel(za), continue, end
-    c = zeros(1, numel(ia));
-    for i = 1:numel(ia)
-        zt = za(ia(i)) + s;
-        j = min(find(zb <= zt, 1, 'last'), numel(zb) - 1);
-        f = (zt - zb(j))/(zb(j + 1) - zb(j));
-        y = (1 - f)*B(:, :, j) + f*B(:, :, j + 1);
-        x = A(:, :, ia(i));
-        r = corrcoef(x(:), y(:)); c(i) = r(2);
-    end
-    if mean(c) > best, best = mean(c); bmin = min(c); bs = s; curve = c; zc = za(ia); end
-end
 end
 
 function [verdict, msgs] = judge(A, S, Q, P, Cy, Mo, psf_error, o)
