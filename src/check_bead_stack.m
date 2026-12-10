@@ -8,7 +8,8 @@ function R = check_bead_stack(stackdir, varargin)
 %    'OutputDir' (default STACKDIR\bead_check). The verdict:
 %      OK      the stack can be used for a training PSF;
 %      CHECK   usable, but look at the warnings (e.g. few beads);
-%      RETAKE  do not use it; the message says why and what to change.
+%      RETAKE  do not use it; the message says why and what to change;
+%      WAIT    no cycle of the stack is complete yet.
 %
 %    Checks:
 %      1. drift without a PSF (fast): every frame of each bead is matched to
@@ -30,11 +31,12 @@ function R = check_bead_stack(stackdir, varargin)
 %    stacks vs the models after the Dec 6 phase-mask change: 0.82-0.95).
 %    Only complete cycles are used; with none yet the verdict is WAIT.
 %
-%    Run outside the acquisition GUI, in a second MATLAB, e.g. from the GUI
-%    after a stack (or a cycle) is saved:
-%      system(sprintf('start "bead check" "%s" -batch "check_bead_stack(''%s'')"', ...
-%          fullfile(matlabroot, 'bin', 'matlab.exe'), stackdir));
-%    The figure opens when the check is done ('Show', default true).
+%    Run it at the command line of a second MATLAB (not the one running the
+%    acquisition GUI, which it would block for ~1 min), after a stack or a
+%    cycle is saved:
+%      check_bead_stack('C:\WORK\DATA\...\zstack_...')
+%    The figure opens in a MATLAB window when the check is done ('Show',
+%    default true) and is saved as bead_check.png.
 %
 %    Options: 'OutputDir', 'Calibration' (default the lab Zyla calibration),
 %    'Region' ([769 1280 769 1280], the beads used for the PSF), 'ZGrid'
@@ -102,8 +104,8 @@ if isempty(cycles)
     text(ax, 0, 0.45, A.text, 'FontSize', 10, 'Interpreter', 'none');
     text(ax, 0, 0.25, msg, 'FontSize', 11, 'Interpreter', 'none');
     png = fullfile(outdir, 'bead_check.png');
-    exportgraphics(fig, png, 'Resolution', 90); close(fig);
-    if o.Show && ispc, winopen(png); end
+    exportgraphics(fig, png, 'Resolution', 90);
+    show_figure(fig, o.Show, name, verdict);
     return
 end
 
@@ -154,12 +156,28 @@ for k = 1:size(msgs, 1), fprintf('    [%s] %s\n', msgs{k, 1}, msgs{k, 2}); end
 fig = draw(R, S, Q, psf, Cy, Mo, o);
 png = fullfile(outdir, 'bead_check.png');
 exportgraphics(fig, png, 'Resolution', 90);
-close(fig);
 save(fullfile(outdir, 'bead_check.mat'), 'R');
 fprintf('  wrote %s (%.0f s)\n', png, toc(t_start));
-if o.Show && ispc
-    winopen(png);
+show_figure(fig, o.Show, name_of(stackdir), verdict);
 end
+
+function show_figure(fig, show, name, verdict)
+% show the (saved) figure in a MATLAB window that fits the screen
+if ~show
+    close(fig);
+    return
+end
+scr = get(groot, 'ScreenSize');
+pos = get(fig, 'Position');
+s = min([1, 0.9*scr(3)/pos(3), 0.85*scr(4)/pos(4)]);
+w = s*pos(3); h = s*pos(4);
+set(fig, 'Position', [scr(1) + (scr(3) - w)/2, scr(2) + (scr(4) - h)/2, w, h], ...
+    'Name', sprintf('bead check: %s  %s', name, verdict), 'NumberTitle', 'off', 'Visible', 'on');
+drawnow;
+end
+
+function name = name_of(stackdir)
+[~, name] = fileparts(stackdir);
 end
 
 
