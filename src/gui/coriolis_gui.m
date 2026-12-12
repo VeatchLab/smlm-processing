@@ -477,6 +477,16 @@ if isfield(handles.record, 'field_correction_fname') && ~isempty(handles.record.
     handles.dilated = apply_field_correction(handles.dilated, handles.record);
 end
 
+% z: from bead-calibration (stage) units to height in the sample (refractive
+% index; see z_scale_default). Records without a factor get the lab default.
+if ~isfield(handles.record, 'z_scale_factor') || isempty(handles.record.z_scale_factor)
+    handles.record.z_scale_factor = z_scale_default();
+    fprintf('z scale: this record had no z_scale_factor; using the lab default %.3g (stored in the record)\n', ...
+        handles.record.z_scale_factor);
+end
+handles.dilated = apply_z_scale(handles.dilated, handles.record);
+update_geo_text(handles, handles.record);
+
 guidata(hObject, handles);
 set(handles.dilated_stat, 'String', {'done', char(handles.dilated.date)});
 
@@ -967,5 +977,10 @@ if isfield(record, 'field_correction_fname') && ~isempty(record.field_correction
     set(handles.field_correction_button, 'Tooltip', record.field_correction_fname);
 else
     s{end+1} = 'No field correction';
+end
+if isfield(record, 'z_scale_factor') && ~isempty(record.z_scale_factor)
+    s{end+1} = sprintf('z scale (3D): %.3g', record.z_scale_factor);
+else
+    s{end+1} = sprintf('z scale (3D): lab default %.3g', z_scale_default());
 end
 handles.tform_fname_text.String = s;

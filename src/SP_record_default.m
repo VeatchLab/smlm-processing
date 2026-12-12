@@ -7,6 +7,7 @@ end
 record.cullspecs = repmat({cull_defaults(fit_type)}, 1, nchan);
 record.dv_transform_fname = '';
 record.field_correction_fname = ''; % map of position errors across the camera (apply_field_correction)
+record.z_scale_factor = z_scale_default(); % 3D: fitted z -> height in the sample (apply_z_scale; interim value)
 
 % new in version 0.1
 if nchan == 1
