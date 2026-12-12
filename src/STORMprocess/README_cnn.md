@@ -17,6 +17,22 @@ Settings (fitting settings window, or `cnn_specs_default`): the model folder
 `raw` images, and the background block. In coriolis, choose "DoubleHelix" for
 a new record.
 
+## z in the sample (refractive index; interim, Dec 2026)
+
+The fitted z is in units of stage movement: the models are trained on bead
+stacks on the coverslip. Molecules sit in water above the glass, where the
+focus moves less than the stage, so fitted z distances are too large. The
+geometry step in coriolis therefore multiplies z of all 3D data by
+`record.z_scale_factor` (`apply_z_scale`), after the field correction, which is
+in stage units. Records without the setting get the lab default from
+`z_scale_default`: **0.71**, from the simplest calculation (NA 1.49, uniform
+pupil weighting, no supercritical-angle light). The real factor is probably
+0.70-0.80; the value will be replaced by a measurement (e.g. bilayer-coated
+spheres of known radius). z settings in nm after the geometry step (culling
+limits, drift and z-jump settings, grouping, resolution) act on the scaled z,
+so z resolutions come out smaller by the same factor. Set
+`record.z_scale_factor = 1` for the unscaled (stage-unit) z.
+
 ## Setting up a computer (once)
 
 The network needs Python with PyTorch. Any Windows, macOS or Linux computer
