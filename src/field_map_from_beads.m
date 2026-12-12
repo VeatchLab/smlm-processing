@@ -31,6 +31,19 @@ function [M, info] = field_map_from_beads(snake_dirs, zstack_dirs, psf_dir, mode
 %    smooth polynomials. Beads are assumed to be at one height (a flat
 %    coverslip): a coverslip tilt looks like a tilt of B.
 %
+%    Several stacks (a combined map): give the stacks as cell arrays (the
+%    same folders in SNAKE_DIRS and ZSTACK_DIRS, each with its xy snake),
+%    PSF_DIR as a cell array of one make_psf_from_beads folder per stack (or
+%    one folder made from all of them), and, to skip the CNN fitting, 'Fits'
+%    as a cell array of one 'SaveFits' file per stack (same order). The tilt
+%    of the field (z bias linear in the position) changes from stack to
+%    stack (hours; not the slide), so with 'Tilt', 'per_stack' every stack
+%    gets its own z offset and tilt, and only the curvature, the z scale
+%    terms and all xy terms are shared. The map then carries the tilt
+%    'TiltValue' ([x y], nm of z per 100 camera px; default [] = the median
+%    of the stacks' tilts); M.stack_tilt_nm_per_100px lists each stack's.
+%    'Tilt', 'joint' (default) fits one tilt for all stacks, as before.
+%
 %    Map (on 'AOI' = [left top width height] of the sensor, default
 %    [769 769 512 512]): dx_nm, dy_nm (nonlinear part at z = 0),
 %    dxdz_nm_per_um, dydz_nm_per_um (xy bias per um of the model's z),
@@ -43,7 +56,8 @@ function [M, info] = field_map_from_beads(snake_dirs, zstack_dirs, psf_dir, mode
 %    (a .mat from a previous run: skips the CNN fitting), 'SaveFits' (.mat
 %    file to keep the fits), 'OutputFile', 'MapId', 'CoverageMargin' (px,
 %    default 25: the map is NaN outside the convex outline of the beads plus
-%    this margin, where the polynomials would extrapolate; -1 = everywhere).
+%    this margin, where the polynomials would extrapolate; -1 = everywhere),
+%    'Tilt' ('joint' or 'per_stack', see above), 'TiltValue'.
 %
 %    INFO has the fits, residuals and the cross-checks.
 %
@@ -60,13 +74,22 @@ p.addParameter('SaveFits', '');
 p.addParameter('OutputFile', '');
 p.addParameter('MapId', '');
 p.addParameter('CoverageMargin', 25);
+p.addParameter('Tilt', 'joint');
+p.addParameter('TiltValue', []);
 p.parse(varargin{:});
 o = p.Results;
+o.Tilt = validatestring(o.Tilt, {'joint', 'per_stack'});
 snake_dirs = cellstr(snake_dirs); zstack_dirs = cellstr(zstack_dirs);
 psize = 6500/60; pxum = psize/1e3;
 
 % ---- CNN fits
-if ~isempty(o.Fits)
+if iscell(o.Fits)
+    if numel(o.Fits) ~= numel(zstack_dirs) || ~isequal(normalize_dir(snake_dirs), normalize_dir(zstack_dirs))
+        error('field_map_from_beads:fits', ['''Fits'' as a list needs one file per stack, and the same stacks ' ...
+            'as SNAKE_DIRS and ZSTACK_DIRS (in the same order).']);
+    end
+    S = merge_fits(o.Fits);
+elseif ~isempty(o.Fits)
     S = load(o.Fits);
 else
     cal = load(lab_path(calibration_fname), 'summary');
@@ -78,11 +101,12 @@ else
 end
 
 % ---- true heights of the z-stack frames (stage readback + drift)
-P = load(fullfile(psf_dir, 'psf.mat'), 'drift', 'settings');
 S.Fz.ztrue = nan(height(S.Fz), 1);
 for k = 1:numel(zstack_dirs)
+    if iscell(psf_dir), pd = psf_dir{k}; else, pd = psf_dir; end
+    P = load(fullfile(char(lab_path(pd)), 'psf.mat'), 'drift', 'settings');
     j = find(strcmp(normalize_dir(P.settings.stackdirs), normalize_dir(zstack_dirs(k))));
-    if isempty(j), error('field_map_from_beads:psf', '%s is not one of the stacks in %s.', zstack_dirs{k}, psf_dir); end
+    if isempty(j), error('field_map_from_beads:psf', '%s is not one of the stacks in %s.', zstack_dirs{k}, pd); end
     u = find(S.Fz.fov == k); v = find(P.drift.stack == j);
     if numel(u) ~= numel(v), error('field_map_from_beads:frames', 'Frame count of %s differs from psf.mat.', zstack_dirs{k}); end
     S.Fz.ztrue(u) = P.drift.stage_nm(v) + P.drift.drift_z_nm(v);
@@ -106,7 +130,9 @@ dxy0 = -(G0 - Gl)*Rot*1e3;               % bias = apparent - true (nm, camera ax
 dxyz = -([Phi*X.cx(np1 + 1:end), Phi*X.cy(np1 + 1:end)]*Rot)*1e3;   % nm per um z
 i0 = sub2ind([ht wd], round(ht/2) + 1, round(wd/2) + 1);
 dxy0 = dxy0 - dxy0(i0, :);
-Bm = basis(q1, q2, o.Order)*Z.cB; Bm = Bm - Bm(i0);
+cB = Z.cB;
+if ~isempty(o.TiltValue), cB(1:2) = 10*o.TiltValue(:); end   % nm per 100 px -> per 1000 px
+Bm = basis(q1, q2, o.Order)*cB; Bm = Bm - Bm(i0);
 Bz = [ones(size(q1)), basis(q1, q2, 2)]*Z.cBz;
 M.dx_nm = reshape(dxy0(:, 1), ht, wd);
 M.dy_nm = reshape(dxy0(:, 2), ht, wd);
@@ -134,7 +160,11 @@ M.camera_aoi_left_top_one_based = int32(lt);
 [~, mname] = fileparts(char(model_dir));
 M.map_id = o.MapId; if isempty(M.map_id), M.map_id = [mname, '_field_map']; end
 M.model_dir = char(model_dir);
-M.snake_dirs = snake_dirs; M.zstack_dirs = zstack_dirs; M.psf_dir = char(psf_dir);
+M.snake_dirs = snake_dirs; M.zstack_dirs = zstack_dirs;
+if iscell(psf_dir), M.psf_dir = cellfun(@char, psf_dir, 'UniformOutput', false); else, M.psf_dir = char(psf_dir); end
+M.tilt_mode = o.Tilt;
+M.tilt_nm_per_100px = cB(1:2)'/10;      % z bias per 100 px in x and y carried by the map
+M.stack_tilt_nm_per_100px = Z.stack_tilt_nm_per_100px;   % per stack ('per_stack'; else [])
 M.stage_linear_um_per_1000px = X.Lin;
 M.stage_pixel_nm = [norm(X.Lin(:, 1)), norm(X.Lin(:, 2))];
 M.order = o.Order;
@@ -151,6 +181,7 @@ fprintf(['field_map_from_beads: %.0f%% of the AOI covered by beads; there: xy bi
     'xy per um z up to %.0f nm; z bias %.0f nm peak to peak; z scale %.3f to %.3f; stage pixel size %.2f / %.2f nm\n'], ...
     100*M.coverage_fraction, max(mag(M.dx_nm, M.dy_nm)), rms(mag(M.dx_nm, M.dy_nm)), max(mag(M.dxdz_nm_per_um, M.dydz_nm_per_um)), ...
     max(M.dz_nm(coverage)) - min(M.dz_nm(coverage)), 1 + min(M.dzdz(coverage)), 1 + max(M.dzdz(coverage)), M.stage_pixel_nm);
+fprintf('field_map_from_beads: tilt of the map %.1f / %.1f nm per 100 px (x / y)\n', M.tilt_nm_per_100px);
 info = struct('fits', S, 'xy', X, 'z', Z);
 end
 
@@ -390,12 +421,18 @@ end
 c = accumarray(L.bead, 1);
 L = L(c(L.bead) >= 100 & abs(L.ztrue) < 800, :);
 [~, ~, L.bead] = unique(L.bead);
-nf = max(L.fov);
+fl = unique(L.fov)'; nf = numel(fl);
 e = L.z_nm - L.ztrue;
 qx = (L.x_px - 1024.5)/1000; qy = (L.y_px - 1024.5)/1000; zz = L.ztrue/1000;
 B = basis(qx, qy, o.Order);
 Bz = [ones(size(qx)), basis(qx, qy, 2)];
-A = [double(L.fov == 1:nf), B, Bz.*zz];
+F = double(L.fov == fl);
+if strcmp(o.Tilt, 'per_stack')
+    % own offset and tilt per stack; curvature and z scale shared
+    A = [F, F.*qx, F.*qy, B(:, 3:end), Bz.*zz];
+else
+    A = [F, B, Bz.*zz];
+end
 w = ones(size(e));
 for it = 1:6
     x = (A.*w)\(e.*w);
@@ -404,12 +441,41 @@ for it = 1:6
     w = 1./max(1, abs(r)/(3*s));
 end
 nB = size(B, 2);
-Z.const = x(1:nf); Z.cB = x(nf + 1:nf + nB); Z.cBz = x(nf + nB + 1:end)/1000;
+Z.const = x(1:nf);
+Z.stack_tilt_nm_per_100px = [];
+if strcmp(o.Tilt, 'per_stack')
+    T = nan(max(S.Fz.fov), 2);                       % rows = stacks
+    T(fl, :) = [x(nf + 1:2*nf), x(2*nf + 1:3*nf)]/10;
+    Z.stack_tilt_nm_per_100px = T;
+    Z.cB = [10*median(T(fl, :), 1)'; x(3*nf + 1:3*nf + nB - 2)];
+    Z.cBz = x(3*nf + nB - 1:end)/1000;
+    for k = fl
+        fprintf('  z: stack %d tilt %.1f / %.1f nm per 100 px (x / y)\n', k, T(k, :));
+    end
+else
+    Z.cB = x(nf + 1:nf + nB); Z.cBz = x(nf + nB + 1:end)/1000;
+end
 rb = accumarray(L.bead, r, [], @median);
 Z.residual_nm = s; Z.bead_scatter_nm = 1.4826*median(abs(rb - median(rb)));
 Z.L = L; Z.r = r;
 fprintf('  z: %d localizations of %d beads; residual %.0f nm per localization, bead-to-bead %.0f nm (robust)\n', ...
     height(L), max(L.bead), Z.residual_nm, Z.bead_scatter_nm);
+end
+
+function S = merge_fits(files)
+% one 'SaveFits' file per stack -> one set of fits, stack k = fov k
+S = struct('Ls', table(), 'Rs', table(), 'Lz', table(), 'Fz', table());
+ns = 0; nz = 0; nfov = 0;
+for k = 1:numel(files)
+    T = load(char(lab_path(files{k})));
+    T.Ls.image = T.Ls.image + ns; T.Rs.image = T.Rs.image + ns; T.Rs.fov = T.Rs.fov + nfov;
+    T.Lz.image = T.Lz.image + nz; T.Fz.image = T.Fz.image + nz; T.Fz.fov = T.Fz.fov + nfov;
+    if max(T.Fz.fov) - nfov ~= 1 || max(T.Rs.fov) - nfov ~= 1
+        error('field_map_from_beads:fits', '%s has fits of more than one stack.', files{k});
+    end
+    ns = ns + height(T.Rs); nz = nz + height(T.Fz); nfov = nfov + 1;
+    for f = {'Ls', 'Rs', 'Lz', 'Fz'}, S.(f{1}) = [S.(f{1}); T.(f{1})]; end
+end
 end
 
 function Phi = basis(qx, qy, N)
