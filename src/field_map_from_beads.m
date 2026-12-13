@@ -418,8 +418,12 @@ for k = unique(L.fov)'
     end
     L.bead(u) = ids + nb; nb = nb + size(cen, 1);
 end
+% beads seen in most frames: 100 localizations, or 60% of the frames of a
+% shorter stack (e.g. 41 planes x 2 passes = 82 frames)
 c = accumarray(L.bead, 1);
-L = L(c(L.bead) >= 100 & abs(L.ztrue) < 800, :);
+nfr = accumarray(S.Fz.fov, 1);
+L = L(c(L.bead) >= min(100, 0.6*nfr(L.fov)) & abs(L.ztrue) < 800, :);
+if isempty(L), error('field_map_from_beads:zbeads', 'No bead is seen in enough z-stack frames.'); end
 [~, ~, L.bead] = unique(L.bead);
 fl = unique(L.fov)'; nf = numel(fl);
 e = L.z_nm - L.ztrue;
