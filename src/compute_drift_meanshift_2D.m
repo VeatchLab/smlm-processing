@@ -67,9 +67,13 @@ x2 = x1; y2 = y1;
 
 taumax = max(tref); 
 noutmax = 1e8;
-numel(x1)
 [dx, dy] = crosspairs(x1, y1, tref, x2, y2, tref, rmax, 1, taumax, noutmax);
-noutmax = 2*length(dx); % We'll use this later. This is an upper bound for the number of pairs.
+% pair limit for the bin pairs below: scaled from this one by the numbers of
+% localizations of the two bins (a fixed limit from the first bin was too
+% small when later bins have more localizations); doubled and redone if a
+% bin pair still fills it
+pairs_per_point2 = 3*length(dx)/numel(x1)^2;
+if ~isfinite(pairs_per_point2), pairs_per_point2 = 1e-3; end   % (empty first bin)
 
 xstart = 0; ystart = 0;
 [xshift_broadsweep, yshift_broadsweep] = meanshift_2D(dx, dy, xstart, ystart, delta_broad, maxiter);
@@ -133,7 +137,14 @@ for i = 1:nTimeBin - 1
         tref = get_ts(refdata) + firstframe(i); tthis = get_ts(thisdata) + firstframe(j);
         taumin = min(min(tref) - max(tthis), min(tthis) - max(tref)); taumax = -taumin;
         
-        [dx, dy, dt] = crosspairs(x1, y1, tref, x2, y2, tthis, rmax, taumin, taumax, noutmax);
+        noutmax = max(1e5, ceil(pairs_per_point2*numel(x1)*numel(x2)));
+        while true
+            w = warning('off', 'smlm:pairLimitReached');
+            [dx, dy, dt] = crosspairs(x1, y1, tref, x2, y2, tthis, rmax, taumin, taumax, noutmax);
+            warning(w);
+            if numel(dx) < noutmax, break, end
+            noutmax = 2*noutmax;   % all pairs are needed: redo with more room
+        end
 
         % remove all pairs with abs(dt) < corr_time
         if min(abs(dt)) <= corr_time
