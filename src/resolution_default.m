@@ -47,6 +47,9 @@ options.spacewin = [];                % region of interest, drawn with spacewin_
 options.lsf3d_zcut = 100*fac;         % xy resolution: only pairs with |dz| below this
 options.lsf3d_xycut = 60*fac;         % z resolution: only pairs closer than this laterally
 options.lsf3d_zfit = 200*fac;         % z resolution: fit |dz| up to this
+% large datasets: at most this many localizations (a random subset) in the
+% region of interest, 2D and 3D; the time grows with its square. Inf = all
+options.lsf_max_points = 1e6;      % ~1 min for 3D (Dec 2026 test: 4.7 M -> 21 min)
 options.version = 0.3;
 
 

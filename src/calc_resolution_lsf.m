@@ -20,6 +20,10 @@ function [res, info] = calc_resolution_lsf(data, record, options)
 %    RESOLUTION_DEFAULT); OPTIONS.spacewin must be a valid spatial window
 %    (region of interest), e.g. drawn with SPACEWIN_GUI.
 %
+%    Large datasets: with more than OPTIONS.lsf_max_points localizations in
+%    the region of interest, a random subset of that many is used (fixed
+%    seed; see CALC_RESOLUTION_LSF_3D). INFO.subsample says how many.
+%
 %    RES is the average resolution (corrdata.S), in the units of the data.
 %    INFO contains the full output of SPACETIME_RESOLUTION (corrdata, params)
 %    and which copy of the code was used.
@@ -32,6 +36,23 @@ if ~isfield(options, 'spacewin') || isempty(options.spacewin) || ~spacewin_isval
 end
 
 [x, y, t, timewin, frame_time] = points_with_times(data, record);
+inside = find(spacewin_isinside(x, y, options.spacewin));
+seed = 1;
+if isfield(options, 'lsf_max_points') && ~isempty(options.lsf_max_points)
+    nmax = options.lsf_max_points;
+else
+    d = resolution_default(options.units); nmax = d.lsf_max_points;   % records saved before this setting
+end
+if isfield(options, 'lsf_subsample_seed'), seed = options.lsf_subsample_seed; end
+subsample = struct('n_all', numel(inside), 'n_used', numel(inside), 'seed', seed);
+if numel(inside) > nmax
+    rs = RandStream('mt19937ar', 'Seed', seed);
+    keep = sort(inside(randperm(rs, numel(inside), round(nmax))));
+    x = x(keep); y = y(keep); t = t(keep);
+    subsample.n_used = numel(keep);
+    fprintf('calc_resolution_lsf: using a random %.0f%% of the %d localizations in the region (%d; res_specs.lsf_max_points)\n', ...
+        100*subsample.n_used/subsample.n_all, subsample.n_all, subsample.n_used);
+end
 
 r = (options.lsf_binsize/2):options.lsf_binsize:options.lsf_rmax;
 
@@ -50,6 +71,8 @@ for f = {'tau', 'taubincenters', 'taubinedges'}
 end
 
 res = corrdata.S;
+% the fit's lower limit: the upper edge of the first r bin (= bin size)
+limit = resolution_limit_check(corrdata.S, corrdata.s, sum(r(1:2))/2, 'xy', options.units);
 
 % plot resolution vs. tau, as in the published example
 if ~isfield(options, 'lsf_show_plot') || options.lsf_show_plot
@@ -73,6 +96,8 @@ info.method = 'spacetime_resolution';
 info.time_units = 's';
 info.corrdata = corrdata;
 info.params = params;
+info.subsample = subsample;
+info.limit = limit;
 info.code = code_version('spacetime_resolution');
 
 
