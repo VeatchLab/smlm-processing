@@ -110,6 +110,9 @@ note(t0, 'fitting %d time bins\n', numel(bins) - 1);
 xy = lsf_fit(Nxy, Norm_xy, bins, r, 100, o.lsf_SigmaStartpoint);
 zz = lsf_fit(Nz, Norm_z, bins, dzc, o.lsf3d_zfit, 2*o.lsf_SigmaStartpoint);
 res = [xy.S, zz.S];
+% lower limit of the fits: the upper edge of the first bin (= bin size)
+xy.limit = resolution_limit_check(xy.S, xy.s, sum(r(1:2))/2, 'xy', o.units);
+zz.limit = resolution_limit_check(zz.S, zz.s, sum(dzc(1:2))/2, 'z', o.units);
 note(t0, 'done: xy %.1f, z %.1f %s\n', xy.S, zz.S, o.units);
 
 % times back to seconds

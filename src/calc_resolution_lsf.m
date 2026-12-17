@@ -71,6 +71,8 @@ for f = {'tau', 'taubincenters', 'taubinedges'}
 end
 
 res = corrdata.S;
+% the fit's lower limit: the upper edge of the first r bin (= bin size)
+limit = resolution_limit_check(corrdata.S, corrdata.s, sum(r(1:2))/2, 'xy', options.units);
 
 % plot resolution vs. tau, as in the published example
 if ~isfield(options, 'lsf_show_plot') || options.lsf_show_plot
@@ -95,6 +97,7 @@ info.time_units = 's';
 info.corrdata = corrdata;
 info.params = params;
 info.subsample = subsample;
+info.limit = limit;
 info.code = code_version('spacetime_resolution');
 
 

@@ -877,7 +877,21 @@ for i = 1:numel(record.resolution)
     else
         st = [st 'chan' num2str(i) '=' num2str(r(1), 2) units '. ']; %#ok<AGROW>
     end
+    if near_fit_limit(record, i)
+        st = [st '(near the fit limit: use a smaller r bin size) ']; %#ok<AGROW>
+    end
 end
+
+function tf = near_fit_limit(record, i)
+% whether the resolution of channel i is near its fit's lower limit
+% (resolution_limit_check; records from before it: false)
+tf = false;
+if ~isfield(record, 'resolution_info') || numel(record.resolution_info) < i, return, end
+in = record.resolution_info{i};
+if ~isstruct(in), return, end
+if isfield(in, 'limit'), tf = in.limit.near; end                          % 2D
+if isfield(in, 'xy') && isfield(in.xy, 'limit'), tf = tf || in.xy.limit.near; end   % 3D
+if isfield(in, 'z') && isfield(in.z, 'limit'), tf = tf || in.z.limit.near; end
 
 function res = record_resolution(record)
 % record.resolution, or [] if the resolution has not been calculated
