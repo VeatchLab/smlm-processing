@@ -28,8 +28,16 @@ function [res, info] = calc_resolution_lsf_3d(data, record, options)
 %    RES = [s_xy, s_z]: the weighted averages over tau bins, as corrdata.S of
 %    SPACETIME_RESOLUTION. OPTIONS is a res_specs struct (RESOLUTION_DEFAULT):
 %    lsf_rmax, lsf_binsize, lsf_NTauBin, lsf_SigmaStartpoint, lsf_TEdgeMethod,
-%    lsf_show_plot, spacewin (lateral region of interest), and the lsf3d_*
-%    settings above. Bootstrap errors are not available for 3D.
+%    lsf_show_plot, spacewin (lateral region of interest), lsf_max_points
+%    and the lsf3d_* settings above. Bootstrap errors are not available for 3D.
+%
+%    Large datasets: the time grows with the number of pairs, i.e. with the
+%    square of the number of localizations. With more than
+%    OPTIONS.lsf_max_points localizations in the region of interest, a random
+%    subset of that many is used (the same subset each time: fixed seed).
+%    Thinning keeps the same fraction of pairs of repeated localizations and
+%    of unrelated pairs, so it does not change the expected correlation, only
+%    its noise (INFO.subsample). Inf = use all.
 %
 %    Uses the edge corrections of smlm-analysis (published code; must be on
 %    the MATLAB path) and the 3D pair finder crosspairs_3D of the lab
@@ -51,6 +59,12 @@ inds = spacewin_isinside(x, y, o.spacewin) & timewin_isinside(t, timewin);
 x = x(inds); y = y(inds); z = z(inds); t = t(inds);
 note(t0, '%d localizations in the region of interest (%s, %s), %d movies\n', numel(x), ...
     o.spacewin.type, region_size(o.spacewin), size(timewin, 1));
+seed = 1; if isfield(o, 'lsf_subsample_seed'), seed = o.lsf_subsample_seed; end
+[keep, sub] = random_subset(numel(x), o.lsf_max_points, seed);
+if sub.n_used < sub.n_all
+    x = x(keep); y = y(keep); z = z(keep); t = t(keep);
+    note(t0, 'using a random %.0f%% of them (%d; res_specs.lsf_max_points)\n', 100*sub.n_used/sub.n_all, sub.n_used);
+end
 
 % ---- separations, as in spacetime_resolution / spacetime_acor
 Dr = o.lsf_binsize;
@@ -107,6 +121,7 @@ info.xy = xy; info.xy.r = r;
 info.z = zz;  info.z.dz = dzc;
 info.cuts = struct('zcut', o.lsf3d_zcut, 'xycut', o.lsf3d_xycut, 'zfit', o.lsf3d_zfit, ...
     'fraction_of_pairs_within_zcut', fz);
+info.subsample = sub;
 info.code = which('spacetime_resolution');
 
 if o.lsf_show_plot
@@ -232,7 +247,7 @@ end
 function o = fill_3d_defaults(o)
 d = resolution_default(o.units);
 f = {'lsf3d_zcut', 'lsf3d_xycut', 'lsf3d_zfit', 'lsf_rmax', 'lsf_binsize', 'lsf_NTauBin', ...
-     'lsf_SigmaStartpoint', 'lsf_TEdgeMethod', 'lsf_show_plot'};
+     'lsf_SigmaStartpoint', 'lsf_TEdgeMethod', 'lsf_show_plot', 'lsf_max_points'};
 for k = 1:numel(f)
     if ~isfield(o, f{k}) || isempty(o.(f{k})), o.(f{k}) = d.(f{k}); end
 end
@@ -277,4 +292,17 @@ end
 if ~exist('crosspairs_3D', 'file')
     error('calc_resolution_lsf_3d:missingCode', 'crosspairs_3D (global mfiles/crosspairs) is not on the MATLAB path.');
 end
+end
+
+
+function [keep, sub] = random_subset(n, nmax, seed)
+% indices of a random subset of nmax of n points (all if n <= nmax), sorted;
+% fixed seed (default 1; res_specs.lsf_subsample_seed), so the same data
+% give the same subset
+sub = struct('n_all', n, 'n_used', n, 'seed', seed);
+keep = 1:n;
+if isempty(nmax) || ~isfinite(nmax) || n <= nmax, return, end
+rs = RandStream('mt19937ar', 'Seed', sub.seed);
+keep = sort(randperm(rs, n, round(nmax)));
+sub.n_used = numel(keep);
 end

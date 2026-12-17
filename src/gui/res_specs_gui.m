@@ -60,6 +60,16 @@ all3d = numel(varargin) >= 2 && logical(varargin{2});
 specs_version = 0.3;
 % Fill in missing values from default
 handles.specs = validate_res_specs(handles.specs, specs_version);
+if ~isfield(handles.specs, 'lsf_max_points') || isempty(handles.specs.lsf_max_points)
+    d = resolution_default(handles.specs.units); handles.specs.lsf_max_points = d.lsf_max_points;
+end
+% large datasets (2D and 3D): at most this many localizations, a random subset
+tip = ['Large datasets: use a random subset of at most this many localizations ' ...
+    'in the region of interest (the time grows with its square). all = no limit.'];
+uicontrol(hObject, 'Style', 'text', 'Units', 'characters', 'Position', [22 1.1 22 1.5], ...
+    'String', 'max. localizations', 'HorizontalAlignment', 'right', 'Tooltip', tip);
+handles.lsf_max_points_edit = uicontrol(hObject, 'Style', 'edit', 'Units', 'characters', ...
+    'Position', [45 1.3 15 1.75], 'Tooltip', tip);
 
 update_fields_from_specs(handles);
 if all3d
@@ -116,6 +126,11 @@ update_spacewin_text(handles, s);
 set(handles.lsf3d_zcut_edit, 'String', num2str(s.lsf3d_zcut));
 set(handles.lsf3d_xycut_edit, 'String', num2str(s.lsf3d_xycut));
 set(handles.lsf3d_zfit_edit, 'String', num2str(s.lsf3d_zfit));
+if isfinite(s.lsf_max_points)
+    set(handles.lsf_max_points_edit, 'String', sprintf('%d', round(s.lsf_max_points)));
+else
+    set(handles.lsf_max_points_edit, 'String', 'all');
+end
 
 function update_spacewin_text(handles, s)
 if isempty(s.spacewin)
@@ -180,6 +195,12 @@ s.lsf_show_plot = logical(get(handles.lsf_show_plot_checkbox, 'value'));
 s.lsf3d_zcut = positive_number(handles.lsf3d_zcut_edit, s.lsf3d_zcut, false);
 s.lsf3d_xycut = positive_number(handles.lsf3d_xycut_edit, s.lsf3d_xycut, false);
 s.lsf3d_zfit = positive_number(handles.lsf3d_zfit_edit, s.lsf3d_zfit, false);
+v = strtrim(get(handles.lsf_max_points_edit, 'String'));
+if any(strcmpi(v, {'all', 'inf', ''}))
+    s.lsf_max_points = Inf;
+else
+    s.lsf_max_points = positive_number(handles.lsf_max_points_edit, s.lsf_max_points, true);
+end
 
 specs = s;
 
