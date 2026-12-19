@@ -72,9 +72,9 @@ switch fit_type
         % emitters up to 50,000 counts (N50k; the 7 Dec model's output capped
         % at 25,000)
         [record.SPspecs.cnn_model_dir] = deal('L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1_N50k');
-        % threshold 30 with this model finds as many emitters that repeat in the
-        % next frame as the 7 Dec model did at 35 (two cells, see its MODEL.md)
-        [record.SPspecs.cnn_threshold] = deal(30);
+        % threshold 35, as for the 7 Dec model (30 let in many more ghost
+        % detections next to bright emitters; cnn_fit.py also filters them)
+        [record.SPspecs.cnn_threshold] = deal(35);
         % its field correction: xy and z biases across the cell AOI, including
         % the ones that grow with z, combined from 11 bead stacks of 6-11 Dec
         % (field_map_from_beads, 'Tilt', 'per_stack'; the median tilt; MinScore 120)

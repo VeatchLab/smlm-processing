@@ -14,6 +14,9 @@ request.json (written by cnn_fit_movie.m):
                 against the model (optional)
   merge_capped_px  (optional, default 0.5) merge radius in pixels for capped detections, see
                 below; 0 turns the merging off
+  ghost_radius_px  (optional, default 2) radius in pixels of the ghost filter, see below;
+                0 turns it off
+  ghost_dz_nm   (optional, default 100) and ghost_ratio (optional, default 0.5): see below
 
 Coordinates: x_px, y_px are 1-based pixel coordinates in the input image (the centre of the
 first pixel is 1); the AutoDS3D decoder gives positions relative to the image centre.
@@ -25,6 +28,14 @@ voxel of the flat top as a detection, all with score = blob_maxv and (nearly) th
 (Dec 2026: 29% of the localizations in a bright 3D cell were such copies). Capped detections in
 the same frame closer than merge_capped_px in x, y are merged into one at their mean position;
 the number merged is printed. Uncapped detections are not changed.
+
+Ghosts: next to a bright emitter the network also reports faint detections at other z (a few
+hundred nm to over 1 um away, within ~2 px in x, y, with scores just above the threshold
+whatever the emitter's brightness). In 3D cells they appear as thin layers above and below
+bright structures (Dec 2026, N50k model at threshold 30: 6-21% of the localizations of a domain
+off its plane, 0.7-2% after this filter). A detection is removed if a detection in the same frame
+within ghost_radius_px in x, y and more than ghost_dz_nm away in z has a score at least
+1/ghost_ratio times its own. This is done after the capped merge; the number removed is printed.
 
 Works on Windows, macOS and Linux; needs torch, numpy, and for DS3Dplus scipy, scikit-learn,
 scikit-image and matplotlib.
@@ -78,6 +89,23 @@ def merge_capped(xyz, scores, cap, radius_um):
     return xyz, scores, n - ngroups
 
 
+def remove_ghosts(xyz, scores, radius_um, dz_um, ratio):
+    """Remove detections that have a much brighter detection (score >= own / ratio) within
+    radius_um in x, y and more than dz_um away in z. Returns xyz, scores and the number removed."""
+    if radius_um <= 0 or len(scores) < 2:
+        return xyz, scores, 0
+    from scipy.spatial import cKDTree
+    pairs = cKDTree(xyz[:, :2]).query_pairs(radius_um, output_type='ndarray')
+    if len(pairs) == 0:
+        return xyz, scores, 0
+    i, j = pairs[:, 0], pairs[:, 1]
+    far = np.abs(xyz[i, 2] - xyz[j, 2]) > dz_um
+    ghost = np.zeros(len(scores), bool)
+    ghost[i[far & (scores[i] * (1 / ratio) <= scores[j])]] = True
+    ghost[j[far & (scores[j] * (1 / ratio) <= scores[i])]] = True
+    return xyz[~ghost], scores[~ghost], int(ghost.sum())
+
+
 def main(request_file):
     req = json.loads(Path(request_file).read_text(encoding='utf-8'))
     sys.path.insert(0, str(Path(req['autods3d_dir'])))
@@ -110,6 +138,10 @@ def main(request_file):
     cap = float(params['blob_maxv'])
     merge_um = float(req.get('merge_capped_px', 0.5)) * ps_um
     nmerged = 0
+    ghost_um = float(req.get('ghost_radius_px', 2)) * ps_um
+    ghost_dz_um = float(req.get('ghost_dz_nm', 100)) / 1000
+    ghost_ratio = float(req.get('ghost_ratio', 0.5))
+    nghost = 0
     t0 = time.time()
     rows = []
     for k in range(n):
@@ -124,6 +156,8 @@ def main(request_file):
             continue
         xyz, scores, m = merge_capped(np.asarray(xyz, float), np.asarray(scores, float), cap, merge_um)
         nmerged += m
+        xyz, scores, g = remove_ghosts(xyz, scores, ghost_um, ghost_dz_um, ghost_ratio)
+        nghost += g
         for (x, y, z), s in zip(xyz, scores):
             rows.append((k + 1, x / ps_um + (w + 1) / 2, y / ps_um + (h + 1) / 2, z * 1000, float(s)))
     with open(req['output'], 'w', newline='') as f:
@@ -132,6 +166,7 @@ def main(request_file):
         writer.writerows(rows)
     merged = (f'; {nmerged} copies of capped (score {cap:g}) detections merged' if merge_um > 0
               else '; capped detections not merged')
+    merged += f'; {nghost} ghosts removed' if ghost_um > 0 else '; ghost filter off'
     print(f'cnn_fit: {len(rows)} localizations ({time.time() - t0:.0f} s{merged})', flush=True)
 
 
