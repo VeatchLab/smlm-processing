@@ -3,8 +3,11 @@ function cfg = accept_training_psf(name, varargin)
 %    CFG = ACCEPT_TRAINING_PSF(NAME) takes the PSF that BUILD_TRAINING_PSF
 %    made in TRAINING\staging\NAME and
 %      - copies it to TRAINING\inputs\NAME (where the training reads it),
-%      - writes the training config TRAINING\train_NAME_D100_blob1.json
-%        (the lab settings: D = 100, blob_sigma 1.0, blob_r 3; the most
+%      - writes the training config TRAINING\train_NAME_D100_blob1_N50k_sqrt.json
+%        (the lab settings: D = 100, blob_sigma 1.0, blob_r 3; emitters of
+%        5,000-50,000 counts, blob_maxv 2000 and square-root labels,
+%        label_power 0.5, since Dec 2026: fewer ghost detections, see
+%        models\DH_beads_20261207_D100_blob1_N50k_sqrt\MODEL.md; the most
 %        similar existing model as 'previous_model', for comparison),
 %      - prints the sbatch line for Great Lakes.
 %    It refuses a PSF whose verdict was NOT ENOUGH DATA (unless 'Force',
@@ -13,8 +16,9 @@ function cfg = accept_training_psf(name, varargin)
 %
 %    Options: 'TrainingDir' (default AutoDS3D\training\lab), 'Force',
 %    'Overwrite', 'Settings' (struct of training settings, default
-%    struct('D', 100, 'blob_sigma', 1.0, 'blob_r', 3)), 'Suffix' (model name
-%    = NAME + Suffix, default '_D100_blob1').
+%    struct('D', 100, 'blob_sigma', 1.0, 'blob_r', 3, 'Nsig_range', [5000 50000],
+%    'blob_maxv', 2000, 'label_power', 0.5)), 'Suffix' (model name = NAME +
+%    Suffix, default '_D100_blob1_N50k_sqrt').
 %
 %    See also BUILD_TRAINING_PSF, CHECK_BEAD_STACK.
 
@@ -22,8 +26,9 @@ p = inputParser;
 p.addParameter('TrainingDir', '');
 p.addParameter('Force', false);
 p.addParameter('Overwrite', false);
-p.addParameter('Settings', struct('D', 100, 'blob_sigma', 1.0, 'blob_r', 3));
-p.addParameter('Suffix', '_D100_blob1');
+p.addParameter('Settings', struct('D', 100, 'blob_sigma', 1.0, 'blob_r', 3, ...
+    'Nsig_range', [5000 50000], 'blob_maxv', 2000, 'label_power', 0.5));
+p.addParameter('Suffix', '_D100_blob1_N50k_sqrt');
 p.parse(varargin{:});
 o = p.Results;
 setup = cnn_setup();
