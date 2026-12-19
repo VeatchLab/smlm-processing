@@ -68,11 +68,16 @@ switch fit_type
             'L:\Users\Thomas\matlab\microscopy-guis-3060C\zyla42P_scmos_calibration_20261201.mat';
         % lab model (see L:\global mfiles\AutoDS3D\models and its MODEL.md): PSF
         % from 44 beads of the 7 Dec 2026 bead stacks, after the phase plate was
-        % adjusted again (make_psf_from_beads)
-        [record.SPspecs.cnn_model_dir] = deal('L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1');
+        % adjusted again (make_psf_from_beads); retrained 18 Dec 2026 for
+        % emitters up to 50,000 counts (N50k; the 7 Dec model's output capped
+        % at 25,000)
+        [record.SPspecs.cnn_model_dir] = deal('L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1_N50k');
+        % threshold 30 with this model finds as many emitters that repeat in the
+        % next frame as the 7 Dec model did at 35 (two cells, see its MODEL.md)
+        [record.SPspecs.cnn_threshold] = deal(30);
         % its field correction: xy and z biases across the cell AOI, including
         % the ones that grow with z, combined from 11 bead stacks of 6-11 Dec
-        % (field_map_from_beads, 'Tilt', 'per_stack'; the median tilt)
+        % (field_map_from_beads, 'Tilt', 'per_stack'; the median tilt; MinScore 120)
         record.field_correction_fname = ...
-            'L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1\field_correction_DH_beads_20261207_D100_blob1_combined.mat';
+            'L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1_N50k\field_correction_DH_beads_20261207_D100_blob1_N50k_combined_minscore120.mat';
 end
