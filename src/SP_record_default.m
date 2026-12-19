@@ -70,14 +70,15 @@ switch fit_type
         % from 44 beads of the 7 Dec 2026 bead stacks, after the phase plate was
         % adjusted again (make_psf_from_beads); retrained 18 Dec 2026 for
         % emitters up to 50,000 counts (N50k; the 7 Dec model's output capped
-        % at 25,000)
-        [record.SPspecs.cnn_model_dir] = deal('L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1_N50k');
-        % threshold 35, as for the 7 Dec model (30 let in many more ghost
-        % detections next to bright emitters; cnn_fit.py also filters them)
-        [record.SPspecs.cnn_threshold] = deal(35);
+        % at 25,000), with square-root labels (19 Dec 2026: ~20x fewer ghost
+        % detections next to bright emitters; its score is ~ sqrt(counts))
+        [record.SPspecs.cnn_model_dir] = deal('L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1_N50k_sqrt');
+        % threshold 120 (on its square-root score scale): as many emitters that
+        % repeat in the next frame as N50k at 35, on two cells (see its MODEL.md)
+        [record.SPspecs.cnn_threshold] = deal(120);
         % its field correction: xy and z biases across the cell AOI, including
         % the ones that grow with z, combined from 11 bead stacks of 6-11 Dec
-        % (field_map_from_beads, 'Tilt', 'per_stack'; the median tilt; MinScore 120)
+        % (field_map_from_beads, 'Tilt', 'per_stack'; the median tilt; MinScore 215)
         record.field_correction_fname = ...
-            'L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1_N50k\field_correction_DH_beads_20261207_D100_blob1_N50k_combined_minscore120.mat';
+            'L:\global mfiles\AutoDS3D\models\DH_beads_20261207_D100_blob1_N50k_sqrt\field_correction_DH_beads_20261207_D100_blob1_N50k_sqrt_combined_minscore215.mat';
 end
