@@ -74,24 +74,6 @@ res = corrdata.S;
 % the fit's lower limit: the upper edge of the first r bin (= bin size)
 limit = resolution_limit_check(corrdata.S, corrdata.s, sum(r(1:2))/2, 'xy', options.units);
 
-% plot resolution vs. tau, as in the published example
-if ~isfield(options, 'lsf_show_plot') || options.lsf_show_plot
-    tau = corrdata.taubincenters(1:end-1);
-    if options.lsf_Bootstrap
-        err = corrdata.confint; errlabel = 'bootstrap';
-    else
-        err = corrdata.ds; errlabel = 'fit';
-    end
-    % own figure and axes, so nothing is drawn into a GUI window (coriolis)
-    ax = axes(figure('Name', 'Resolution'));
-    errorbar(ax, tau, corrdata.s, err, 'o-', 'MarkerFaceColor', 'auto');
-    set(ax, 'XScale', 'log');
-    xlabel(ax, '\tau (s)');
-    ylabel(ax, sprintf('resolution estimate (%s)', options.units));
-    title(ax, sprintf('Average resolution %.1f \\pm %.1f %s (%s errors)', ...
-        corrdata.S, corrdata.dS, options.units, errlabel));
-end
-
 info.method = 'spacetime_resolution';
 info.time_units = 's';
 info.corrdata = corrdata;
@@ -99,6 +81,11 @@ info.params = params;
 info.subsample = subsample;
 info.limit = limit;
 info.code = code_version('spacetime_resolution');
+
+% plot resolution vs. tau, as in the published example
+if ~isfield(options, 'lsf_show_plot') || options.lsf_show_plot
+    plot_resolution_lsf(info, options.units);
+end
 
 
 function [x, y, t, timewin, frame_time] = points_with_times(data, record)

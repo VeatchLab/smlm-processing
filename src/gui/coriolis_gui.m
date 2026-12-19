@@ -48,6 +48,7 @@ function coriolis_gui_OpeningFcn(hObject, ~, handles, varargin)
 handles.output = hObject;
 handles = add_field_correction_button(handles);
 handles = add_show_drift_button(handles);
+handles = add_show_lsf_button(handles);
 guidata(hObject, handles);
 
 handles.datasets = {'fits', 'transformed', 'dilated', 'culled', 'final', 'grouped'};
@@ -943,6 +944,49 @@ try
     plot_drift_info(handles.record.drift_info, label);
 catch ME
     errordlg(ME.message, 'Show Drift', 'modal');
+end
+
+function handles = add_show_lsf_button(handles)
+% "Show LSF" next to the resolution button (made half as wide: "Calculate")
+b = handles.calc_resolution_button;
+u = get(b, 'Units');
+set(b, 'Units', 'normalized');
+pos = get(b, 'Position');
+gap = 0.04*pos(3);
+w = (pos(3) - gap)/2;
+set(b, 'Position', [pos(1), pos(2), w, pos(4)], 'String', 'Calculate', ...
+    'Tooltip', 'calculate the resolution (localization spread function) of the final localizations');
+handles.show_lsf_button = uicontrol(get(b, 'Parent'), 'Style', 'pushbutton', 'Units', 'normalized', ...
+    'Position', [pos(1) + w + gap, pos(2), w, pos(4)], 'String', 'Show LSF', ...
+    'FontUnits', get(b, 'FontUnits'), 'FontSize', get(b, 'FontSize'), 'Enable', get(b, 'Enable'), ...
+    'Tag', 'show_lsf_button', 'Tooltip', 'plot resolution vs. tau stored in the record (record.resolution_info)', ...
+    'Callback', @(h, e) show_lsf_button_Callback(h, e, guidata(h)));
+set(b, 'Units', u);
+
+function show_lsf_button_Callback(~, ~, handles)
+r = handles.record;
+if ~isfield(r, 'resolution_info') || isempty(r.resolution_info) || ...
+        all(cellfun(@isempty, r.resolution_info))
+    errordlg('This record has no resolution calculation yet.', 'Show LSF', 'modal');
+    return
+end
+here = '';
+if isfield(handles, 'here'), here = handles.here; end   % the dataset folder
+units = 'nm';
+if isfield(r, 'res_specs') && isfield(r.res_specs, 'units'), units = r.res_specs.units; end
+n = numel(r.resolution_info);
+for i = 1:n
+    if isempty(r.resolution_info{i}), continue, end
+    name = here;
+    if n > 1
+        name = sprintf('channel %d', i);
+        if ~isempty(here), name = sprintf('%s, channel %d', here, i); end
+    end
+    try
+        plot_resolution_lsf(r.resolution_info{i}, units, name);
+    catch ME
+        errordlg(sprintf('Channel %d: %s', i, ME.message), 'Show LSF', 'modal');
+    end
 end
 
 function handles = add_field_correction_button(handles)
