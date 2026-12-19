@@ -25,9 +25,11 @@ switch fit_type
             'LL', 'permoviequantile', .05, 1 };
     case 'cnn'
         % trained network: no fit errors or likelihoods; the decoder threshold
-        % (cnn_threshold) already selects by score
+        % (cnn_threshold) already selects by score. z: culling sees z after the
+        % index-of-refraction factor (z_scale_default, 0.71), so the models'
+        % range of -900 to +950 nm becomes about -640 to +675 nm; keep +-650 nm
         cullspeccell = {...
-            'z', 'absolute', -1000, 1000;
+            'z', 'absolute', -650, 650;
             'score', 'absolute', 0, Inf };
     case 'spline'
         cullspeccell = {... % cell array of cullspecs: field, culltype, min, max

@@ -370,7 +370,7 @@ function new_button_Callback(hObject, ~, handles)
 kinds = {'Single color, 2D (Gaussian fits, EMCCD)', 1, 'gaussianPSF'
          'Two colors, 2D: dual view (Gaussian fits, EMCCD)', 2, 'gaussianPSF'
          '3D, spline fits (EMCCD)', 1, 'spline'
-         'Double helix 3D: trained network ''cnn'' (sCMOS Zyla, DH_beads_20261207_D100_blob1 model)', 1, 'cnn'};
+         'Double helix 3D: trained network ''cnn'' (sCMOS Zyla, DH_beads_20261207_D100_blob1_N50k model)', 1, 'cnn'};
 [pick, ok] = listdlg('Name', 'channels', 'PromptString', 'What kind of data is this record for?', ...
     'ListString', kinds(:, 1), 'SelectionMode', 'single', 'InitialValue', 2, 'ListSize', [380 90]);
 if ~ok
