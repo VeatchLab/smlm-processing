@@ -493,6 +493,9 @@ end
 end
 
 function d = normalize_dir(d)
-d = lower(strrep(strrep(cellstr(d), '/', '\'), '\\', '\'));
+% (lab_path first: a psf.mat made on Windows lists its stacks as L:\..., which on
+% Great Lakes are /nfs/turbo/...; both must compare equal)
+d = cellfun(@(x) char(lab_path(x)), cellstr(d), 'UniformOutput', false);
+d = lower(strrep(strrep(d, '/', '\'), '\\', '\'));
 d = regexprep(d, '\\$', '');
 end
