@@ -12,10 +12,19 @@ request.json (written by cnn_fit_movie.m):
   device        'auto' (CUDA GPU, Apple GPU, else CPU), 'cuda', 'mps' or 'cpu'
   pixel_nm      expected pixel size in the sample (camera pixel / magnification), checked
                 against the model (optional)
+  merge_capped_px  (optional, default 0.5) merge radius in pixels for capped detections, see
+                below; 0 turns the merging off
 
 Coordinates: x_px, y_px are 1-based pixel coordinates in the input image (the centre of the
 first pixel is 1); the AutoDS3D decoder gives positions relative to the image centre.
 z_nm is in the axial coordinate of the model (nm). score is the decoder's peak value.
+
+Capped detections: the network's output stops at the model's blob_maxv (1000), so an emitter
+brighter than the training range gives a flat-topped blob, and the decoder reports every
+voxel of the flat top as a detection, all with score = blob_maxv and (nearly) the same position
+(Dec 2026: 29% of the localizations in a bright 3D cell were such copies). Capped detections in
+the same frame closer than merge_capped_px in x, y are merged into one at their mean position;
+the number merged is printed. Uncapped detections are not changed.
 
 Works on Windows, macOS and Linux; needs torch, numpy, and for DS3Dplus scipy, scikit-learn,
 scikit-image and matplotlib.
@@ -42,6 +51,31 @@ def pick_device(name):
             return torch.device('mps')
         return torch.device('cpu')
     return torch.device(name)
+
+
+def merge_capped(xyz, scores, cap, radius_um):
+    """Merge capped detections (score >= cap) closer than radius_um in x, y into one each
+    (mean position). Returns xyz, scores and the number of detections removed."""
+    capped = np.flatnonzero(scores >= cap * (1 - 1e-6))
+    if radius_um <= 0 or len(capped) < 2:
+        return xyz, scores, 0
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    pairs = cKDTree(xyz[capped, :2]).query_pairs(radius_um, output_type='ndarray')
+    if len(pairs) == 0:
+        return xyz, scores, 0
+    n = len(capped)
+    graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
+    ngroups, group = connected_components(graph, directed=False)
+    merged = np.zeros((ngroups, 3))
+    np.add.at(merged, group, xyz[capped])
+    merged /= np.bincount(group, minlength=ngroups)[:, None]
+    keep = np.ones(len(scores), bool)
+    keep[capped] = False
+    xyz = np.concatenate([xyz[keep], merged])
+    scores = np.concatenate([scores[keep], np.full(ngroups, scores[capped].max())])
+    return xyz, scores, n - ngroups
 
 
 def main(request_file):
@@ -73,6 +107,9 @@ def main(request_file):
     print(f'cnn_fit: {n} frames of {h} x {w} px on {device}; model z range '
           f'{params["zrange"][0] * 1000:.0f} to {params["zrange"][1] * 1000:.0f} nm', flush=True)
 
+    cap = float(params['blob_maxv'])
+    merge_um = float(req.get('merge_capped_px', 0.5)) * ps_um
+    nmerged = 0
     t0 = time.time()
     rows = []
     for k in range(n):
@@ -85,13 +122,17 @@ def main(request_file):
             xyz, scores = decoder(vol)
         if xyz is None:
             continue
+        xyz, scores, m = merge_capped(np.asarray(xyz, float), np.asarray(scores, float), cap, merge_um)
+        nmerged += m
         for (x, y, z), s in zip(xyz, scores):
             rows.append((k + 1, x / ps_um + (w + 1) / 2, y / ps_um + (h + 1) / 2, z * 1000, float(s)))
     with open(req['output'], 'w', newline='') as f:
         writer = csv.writer(f)
         writer.writerow(['frame', 'x_px', 'y_px', 'z_nm', 'score'])
         writer.writerows(rows)
-    print(f'cnn_fit: {len(rows)} localizations ({time.time() - t0:.0f} s)', flush=True)
+    merged = (f'; {nmerged} copies of capped (score {cap:g}) detections merged' if merge_um > 0
+              else '; capped detections not merged')
+    print(f'cnn_fit: {len(rows)} localizations ({time.time() - t0:.0f} s{merged})', flush=True)
 
 
 if __name__ == '__main__':
