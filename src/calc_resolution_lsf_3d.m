@@ -128,14 +128,7 @@ info.subsample = sub;
 info.code = which('spacetime_resolution');
 
 if o.lsf_show_plot
-    tc = info.taubincenters(1:end-1);
-    % own figure and axes, so nothing is drawn into a GUI window (coriolis)
-    ax = axes(figure('Name', 'Resolution (3D)'));
-    errorbar(ax, tc, xy.s, xy.ds, 'o-', 'MarkerFaceColor', 'auto'); hold(ax, 'on')
-    errorbar(ax, tc, zz.s, zz.ds, 's-', 'MarkerFaceColor', 'auto');
-    set(ax, 'XScale', 'log'); xlabel(ax, '\tau (s)'); ylabel(ax, sprintf('resolution estimate (%s)', o.units));
-    legend(ax, sprintf('xy (|dz| < %g)', o.lsf3d_zcut), sprintf('z (r_{xy} < %g)', o.lsf3d_xycut), 'Location', 'best');
-    title(ax, sprintf('Average resolution: xy %.1f \\pm %.1f, z %.1f \\pm %.1f %s', xy.S, xy.dS, zz.S, zz.dS, o.units));
+    plot_resolution_lsf(info, o.units);   % resolution vs. tau, xy and z
 end
 end
 
