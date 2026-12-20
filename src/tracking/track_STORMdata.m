@@ -107,12 +107,16 @@ for imov = 1:size(data,1)
     end
 end
 
-[active.lastt] = deal(t);
-for k = 1:numel(active)
-    active(k).nFramesOn = numel(active(k).points.x);
+% move tracks still active at the end into the output
+% (skip when none are active, e.g. the last frames are empty: an empty `active`
+% lacks the lastt/nFramesOn fields and the assignment below would fail)
+if ~isempty(active)
+    [active.lastt] = deal(t);
+    for k = 1:numel(active)
+        active(k).nFramesOn = numel(active(k).points.x);
+    end
+    tracks(ntracks + (1:numel(active))) = active;
 end
-
-tracks(ntracks + (1:numel(active))) = active;
 tracks = tracks(1:(ntracks + numel(active)));
 
 function out = cattracks(t1, t2)
