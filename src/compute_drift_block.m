@@ -30,7 +30,7 @@ if ~isfield(driftspecs, 'delta_narrow_ratio')
 end
 
 if driftspecs.skip_correction
-    aligned.data{cull_channel} = data.data{cull_channel};
+    aligned.data = data.data;       % every channel, unchanged
     drift_info = [];
     aligned.date = datetime;
     aligned.produced_by = 'compute_drift';
