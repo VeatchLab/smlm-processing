@@ -150,9 +150,9 @@ for imov = 1:nmov
         if ismfa(ichan)
             % multi-emitter fitting: find regions (keeping neighbours), fit on the GPU,
             % keep each emitter once
-            [boxes, ctr, bgi] = segment_mfa(Iall{ichan}, specs);
-            fits = fitpsf_gpumfa(boxes, specs);
-            clear boxes
+            [boxes, ctr, bgi, bgboxes] = segment_mfa(Iall{ichan}, specs);
+            fits = fitpsf_gpumfa(boxes, specs, bgboxes);
+            clear boxes bgboxes
             [mdata, bgi.discvals] = mfa_collect(fits, ctr, size(Iall{ichan}, 3), specs.r_centroid, dx, dy);
             if specs.mfa_check_width && ~width_checked(ichan)
                 check_mfa_width(mdata, specs, ichan, movie_fname); % stops here if PSFwidth is off

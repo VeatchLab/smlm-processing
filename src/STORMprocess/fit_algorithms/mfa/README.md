@@ -18,6 +18,17 @@ emitters. Each emitter is a pixel-integrated symmetric Gaussian of fixed width
 (`PSFwidth`) with its own x, y and intensity, and the region has one shared
 background. The fit is Poisson maximum likelihood (Newton-Raphson).
 
+- **Background** (`mfa_bg`). With `'flat'` (the default), the background is one
+  fitted value per region (entry point `mfa_free`). With `'median'`, the
+  background of each pixel is the movie's median image, held fixed, plus one
+  fitted flat offset per region, which may be negative as long as the total
+  stays positive (entry point `mfa_bgimage`; `segment_mfa` cuts the median
+  image with the same regions). Dim structure that is present in every frame,
+  such as a stationary blob of signal leaking from another label, is then part
+  of the background instead of being fitted as extra, wide emitters.
+  The reported `bg` is the background at the region centre (median image there
+  plus the offset).
+
 - **Adding emitters.** Emitter N+1 starts at the largest 3x3 residual. It is
   kept only if three conditions hold:
   - the nested likelihood-ratio test 2(LL(N+1) - LL(N)) (chi-square, 3 degrees
@@ -84,5 +95,7 @@ On Windows, give nvcc the Visual C++ compiler, for example:
 
     nvcc -ptx -arch=compute_52 -ccbin "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\14.39.33519\bin\Hostx64\x64" -o mfa_free.ptx mfa_free.cu
 
-If you change the kernel's arguments, update the prototype string in
-`fitpsf_gpumfa.m` to match.
+If you change the kernel's arguments, update the prototype strings in
+`fitpsf_gpumfa.m` to match. MATLAB finds an entry point by the start of its
+name, so no entry point may be named like another plus a suffix (for example
+`mfa_free` and `mfa_free_bg`).
