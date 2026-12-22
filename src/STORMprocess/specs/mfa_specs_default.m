@@ -18,17 +18,19 @@ function specs = mfa_specs_default(specs)
 %                   width merges close molecules; a narrower one costs
 %                   little (simulations), hence the asymmetric range         [0.8 1.1]
 %
-%      mfa_bg       background model of each region: 'flat' (one fitted
-%                   value) or 'median' (the movie's median image, held
-%                   fixed, plus one fitted flat offset; removes dim
-%                   structure that is present in every frame)                'flat'
+%      mfa_bg       background model of each region: 'median' (the movie's
+%                   median image, held fixed, plus one fitted flat offset;
+%                   removes dim structure that is present in every frame)
+%                   or 'flat' (one fitted value; the only model before
+%                   12/2026, so specs saved before then get 'median' when
+%                   they are fitted again)                                   'median'
 %
 %    The fixed PSF width (specs.PSFwidth) and region radius (specs.r_centroid,
 %    region = 2*r_centroid+1 pixels square) are shared with the other methods.
 
 defaults = struct('mfa_nmax', 5, 'mfa_pvalue', 1e-6, 'mfa_minI', 30, ...
     'mfa_minsep', 0.5, 'mfa_thresh', 5, 'mfa_iters', 50, ...
-    'mfa_check_width', true, 'mfa_width_range', [0.8 1.1], 'mfa_bg', 'flat');
+    'mfa_check_width', true, 'mfa_width_range', [0.8 1.1], 'mfa_bg', 'median');
 f = fieldnames(defaults);
 for k = 1:numel(f)
     if ~isfield(specs, f{k})
