@@ -1,6 +1,6 @@
-function [boxes, ctr, bginfo] = segment_mfa(Iall, specs)
+function [boxes, ctr, bginfo, bgboxes] = segment_mfa(Iall, specs)
 % SEGMENT_MFA find candidate regions for multi-emitter fitting
-%    [BOXES, CTR, BGINFO] = SEGMENT_MFA(IALL, SPECS) finds local maxima of a
+%    [BOXES, CTR, BGINFO, BGBOXES] = SEGMENT_MFA(IALL, SPECS) finds local maxima of a
 %    band-pass filtered version of the calibrated movie IALL (height x width
 %    x frames, photons) and cuts out a square region around each one.
 %    Unlike SEGMENT, neighbouring spots are kept: overlapping molecules are
@@ -12,6 +12,9 @@ function [boxes, ctr, bginfo] = segment_mfa(Iall, specs)
 %           (row/column 0-based in IALL)
 %    BGINFO struct with fields Imed, Imean (median and mean image), pts and
 %           discvals (filled in by STORMprocess after fitting)
+%    BGBOXES the same regions cut out of the median image (padded the same
+%           way), for fitting with a fixed background image (specs.mfa_bg =
+%           'median'); empty otherwise
 %
 %    Detection: (Gaussian of width PSFwidth) - (9x9 mean) filter of each frame
 %    minus the median image; a pixel is a candidate if it is the maximum of
@@ -43,5 +46,14 @@ P = padarray(single(Iall), [hw hw 0], single(median(Imed(:))));
 boxes = zeros(sz, sz, n, 'single');
 for k = 1:n
     boxes(:,:,k) = P(ctr(k,2) + (1:sz), ctr(k,3) + (1:sz), ctr(k,1));
+end
+
+bgboxes = [];
+if isfield(specs, 'mfa_bg') && strcmp(specs.mfa_bg, 'median')
+    Pm = padarray(single(Imed), [hw hw], single(median(Imed(:))));
+    bgboxes = zeros(sz, sz, n, 'single');
+    for k = 1:n
+        bgboxes(:,:,k) = Pm(ctr(k,2) + (1:sz), ctr(k,3) + (1:sz));
+    end
 end
 end

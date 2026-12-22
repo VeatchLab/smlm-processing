@@ -83,6 +83,10 @@ if ~(isfield(handles, 'cam_cal_button') && isgraphics(handles.cam_cal_button))
         'Callback', @(h, e) cam_cal_button_Callback(h, e, guidata(h)));
 end
 
+if ~(isfield(handles, 'mfa_bg_menu') && isgraphics(handles.mfa_bg_menu))
+    handles = add_mfa_bg_menu(handles);
+end
+
 handles = init_filenames(handles);
 if ~(isfield(handles, 'cnn_panel') && isgraphics(handles.cnn_panel))
     handles = add_cnn_panel(handles);
@@ -133,6 +137,9 @@ end
 mfa_fields = {'mfa_nmax', 'mfa_pvalue', 'mfa_minI', 'mfa_minsep', 'mfa_thresh'};
 for k = 1:numel(mfa_fields)
     set(handles.([mfa_fields{k} '_edit']), 'String', num2str(s.(mfa_fields{k})));
+end
+if isfield(handles, 'mfa_bg_menu')
+    set(handles.mfa_bg_menu, 'Value', 1 + strcmp(s.mfa_bg, 'median'));
 end
 
 
@@ -214,6 +221,7 @@ used = {
     {'mfa_minI_edit', 'mfa_minI_text'},               [0 0 1 0]
     {'mfa_minsep_edit', 'mfa_minsep_text'},           [0 0 1 0]
     {'mfa_thresh_edit', 'mfa_thresh_text'},           [0 0 1 0]
+    {'mfa_bg_menu', 'mfa_bg_text'},                   [0 0 1 0]
     {'mfa_measure_width_button'},                     [0 0 1 0]
 };
 col = find(strcmp(fit_method, {'gaussianPSF', 'spline', 'multiemitter', 'cnn'}), 1);
@@ -562,6 +570,37 @@ if ~ok
 end
 set(hObject, 'String', num2str(val));
 handles.specs(handles.channel).(field) = val;
+guidata(hObject, handles);
+
+function handles = add_mfa_bg_menu(handles)
+% multi-emitter background model (specs.mfa_bg): a sixth row in the
+% multi-emitter panel, below the five settings (rows moved closer together)
+rows = {'mfa_nmax', 'mfa_pvalue', 'mfa_minI', 'mfa_minsep', 'mfa_thresh'};
+top = get(handles.mfa_nmax_edit, 'Position'); top = top(2);
+step = 0.112;
+for k = 1:numel(rows)
+    he = handles.([rows{k} '_edit']); ht = handles.([rows{k} '_text']);
+    pe = get(he, 'Position'); pt = get(ht, 'Position');
+    y = top - (k - 1)*step;
+    set(he, 'Position', [pe(1), y, pe(3), pe(4)]);
+    set(ht, 'Position', [pt(1), y + pt(2) - pe(2), pt(3), pt(4)]); % keep the label's offset
+end
+pe = get(handles.mfa_thresh_edit, 'Position'); pt = get(handles.mfa_thresh_text, 'Position');
+par = get(handles.mfa_thresh_edit, 'Parent');
+fs = get(handles.mfa_thresh_text, 'FontSize');
+handles.mfa_bg_text = uicontrol(par, 'Style', 'text', 'Units', 'normalized', 'Tag', 'mfa_bg_text', ...
+    'Position', [pt(1), pt(2) - step, 0.38, pt(4)], 'String', 'background', ...
+    'HorizontalAlignment', get(handles.mfa_thresh_text, 'HorizontalAlignment'), 'FontSize', fs, ...
+    'TooltipString', ['flat: one fitted background per region. median image: the movie''s ' ...
+    'median image held fixed, plus a fitted offset (removes dim structure present in every frame)']);
+handles.mfa_bg_menu = uicontrol(par, 'Style', 'popupmenu', 'Units', 'normalized', 'Tag', 'mfa_bg_menu', ...
+    'Position', [0.45, pe(2) - step, pe(1) + pe(3) - 0.45, pe(4)], ...
+    'String', {'flat', 'median image'}, 'FontSize', fs, ...
+    'Callback', @(h, e) mfa_bg_menu_Callback(h, e, guidata(h)));
+
+function mfa_bg_menu_Callback(hObject, ~, handles)
+vals = {'flat', 'median'};
+handles.specs(handles.channel).mfa_bg = vals{get(hObject, 'Value')};
 guidata(hObject, handles);
 
 function fit_type_menu_Callback(hObject, eventdata, handles)

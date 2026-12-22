@@ -4,6 +4,9 @@
  * One GPU thread fits one square sub-region (sz x sz pixels, sz <= MAXSZ) with
  * N = 1, 2, ... nmax symmetric 2D Gaussian emitters (pixel-integrated, fixed
  * PSF sigma) plus one shared background, by Poisson maximum likelihood.
+ * Two entry points: mfa_free fits a flat background per region; mfa_bgimage
+ * takes a fixed background image per region (same layout as the data, e.g. the
+ * movie's median image) and fits one flat offset added to it.
  * Parameters per emitter: x, y, intensity I. Model selection: emitter N+1 is
  * kept only if the nested log-likelihood ratio test 2*(LL_{N+1} - LL_N) ~
  * chi-square(3 dof) gives p < pthr, every emitter has I >= minI, no two
@@ -53,11 +56,11 @@ __device__ void dintg(const int i, const float x, const float s, float *d1, floa
     *d2 = -(a * u - b * v) / (SQRT2PI * s * s * s);
 }
 
-__device__ float loglik(const float *d, const int sz, const float s, const int n, const float *th)
+__device__ float loglik(const float *d, const float *B, const int sz, const float s, const int n, const float *th)
 {
     float LL = 0.0f;
     for (int c = 0; c < sz; c++) for (int r = 0; r < sz; r++) {
-        float mu = th[3 * n];
+        float mu = th[3 * n] + (B ? B[c * sz + r] : 0.0f);
         for (int k = 0; k < n; k++) mu += th[3*k+2] * intg(c, th[3*k], s) * intg(r, th[3*k+1], s);
         mu = fmaxf(mu, 1e-4f);
         LL += d[c * sz + r] * logf(mu) - mu;
@@ -65,7 +68,8 @@ __device__ float loglik(const float *d, const int sz, const float s, const int n
     return LL;
 }
 
-__device__ void mlefit(const float *d, const int sz, const float s, const int n, float *th, const int iters)
+__device__ void mlefit(const float *d, const float *B, const int sz, const float s, const int n, float *th,
+                       const int iters, const float offlo)
 {   // Newton-Raphson with diagonal Hessian (as in smite's MLE kernels); th = [x y I]*n, bg
     const float lo = -0.5f, hi = sz - 0.5f;
     for (int it = 0; it < iters; it++) {
@@ -73,7 +77,7 @@ __device__ void mlefit(const float *d, const int sz, const float s, const int n,
         for (int j = 0; j <= 3 * n; j++) { g[j] = 0.0f; h[j] = 0.0f; }
         for (int c = 0; c < sz; c++) for (int r = 0; r < sz; r++) {
             float px[MAXN], py[MAXN], dx1[MAXN], dx2[MAXN], dy1[MAXN], dy2[MAXN];
-            float mu = th[3 * n];
+            float mu = th[3 * n] + (B ? B[c * sz + r] : 0.0f);
             for (int k = 0; k < n; k++) {
                 px[k] = intg(c, th[3*k], s); py[k] = intg(r, th[3*k+1], s);
                 dintg(c, th[3*k], s, &dx1[k], &dx2[k]); dintg(r, th[3*k+1], s, &dy1[k], &dy2[k]);
@@ -105,18 +109,18 @@ __device__ void mlefit(const float *d, const int sz, const float s, const int n,
             th[j] = fmaxf(th[j] + 0.7f * fminf(fmaxf(step, -maxI), maxI), 1.0f);
         }
         float step = (h[3*n] < 0.0f) ? -g[3*n] / h[3*n] : 0.0f;
-        th[3*n] = fmaxf(th[3*n] + fminf(fmaxf(step, -2.0f), 2.0f), 0.01f);
+        th[3*n] = fmaxf(th[3*n] + fminf(fmaxf(step, -2.0f), 2.0f), offlo);
     }
 }
 
-__device__ void crlb(const float *d, const int sz, const float s, const int n, const float *th, float *var)
+__device__ void crlb(const float *d, const float *B, const int sz, const float s, const int n, const float *th, float *var)
 {   // Cramer-Rao lower bounds: diagonal of the inverse Fisher information
     const int np = 3 * n + 1;
     float F[MAXP * MAXP], A[MAXP * 2 * MAXP];
     for (int j = 0; j < np * np; j++) F[j] = 0.0f;
     for (int c = 0; c < sz; c++) for (int r = 0; r < sz; r++) {
         float du[MAXP];
-        float mu = th[3 * n];
+        float mu = th[3 * n] + (B ? B[c * sz + r] : 0.0f);
         for (int k = 0; k < n; k++) {
             float px = intg(c, th[3*k], s), py = intg(r, th[3*k+1], s), dx1, dx2, dy1, dy2;
             dintg(c, th[3*k], s, &dx1, &dx2); dintg(r, th[3*k+1], s, &dy1, &dy2);
@@ -154,17 +158,18 @@ __device__ void dintg_s(const int i, const float x, const float s, float *d1, fl
     *d2 = (u * eu * (2.0f / (s*s*s) - u*u / (s*s*s*s*s)) - v * ev * (2.0f / (s*s*s) - v*v / (s*s*s*s*s))) / SQRT2PI;
 }
 
-__device__ void widthfit(const float *d, const int sz, const float s0, const int n, const float *th,
-                         const int k, const int iters, float *sk, float *dsk)
+__device__ void widthfit(const float *d, const float *B, const int sz, const float s0, const int n, const float *th,
+                         const int k, const int iters, const float offlo, float *sk, float *dsk)
 {   // width of emitter k: fit (x, y, I, s) of emitter k and the background, with the
-    // other emitters held at their fitted values. Returns the width and its CRLB (std).
+    // other emitters held at their fitted values (B: fixed background image or NULL).
+    // Returns the width and its CRLB (std).
     const int NW = 5;
     float t[NW] = {th[3*k], th[3*k+1], th[3*k+2], s0, th[3*n]};
     for (int it = 0; it <= iters; it++) {
         float g[NW] = {0, 0, 0, 0, 0}, h[NW] = {0, 0, 0, 0, 0}, F[NW*NW];
         for (int j = 0; j < NW*NW; j++) F[j] = 0.0f;
         for (int c = 0; c < sz; c++) for (int r = 0; r < sz; r++) {
-            float mu = t[4];
+            float mu = t[4] + (B ? B[c * sz + r] : 0.0f);
             for (int q = 0; q < n; q++) if (q != k) mu += th[3*q+2] * intg(c, th[3*q], s0) * intg(r, th[3*q+1], s0);
             const float px = intg(c, t[0], t[3]), py = intg(r, t[1], t[3]);
             float dx1, dx2, dy1, dy2, sx1, sx2, sy1, sy2;
@@ -201,7 +206,7 @@ __device__ void widthfit(const float *d, const int sz, const float s0, const int
         }
         t[2] = fmaxf(t[2], 1.0f);
         t[3] = fminf(fmaxf(t[3], 0.3f * s0), 3.0f * s0);
-        t[4] = fmaxf(t[4], 0.01f);
+        t[4] = fmaxf(t[4], offlo);
     }
 }
 
@@ -224,7 +229,7 @@ __device__ bool acceptable(const int n, const float *th, const int sz, const flo
     return true;
 }
 
-extern "C" __global__ void mfa_free(const float *data, const int sz, const float sigma, const int iters,
+__device__ void mfa_body(const float *data, const float *bgimg, const int sz, const float sigma, const int iters,
         const int nmax_in, const float pthr, const float minI, const float minsep,
         float *P, float *CRLB, float *Nout, float *LLout, float *Wout, float *dWout, const int Nfits)
 {
@@ -233,25 +238,37 @@ extern "C" __global__ void mfa_free(const float *data, const int sz, const float
     const int nmax = min(nmax_in, MAXN);
     const int NP = 3 * nmax + 1;
     const float *d = data + (size_t)fit * sz * sz;
+    const float *B = bgimg ? bgimg + (size_t)fit * sz * sz : 0;
 
-    // starting values for one emitter: background = smallest 3x3 mean, centre of mass of the rest
+    // with a fixed background image B, the fitted background is a flat offset added to B;
+    // it may be negative as long as B + offset stays positive
+    float offlo = 0.01f;
+    if (B) {
+        float bmin = 1e10f;
+        for (int j = 0; j < sz * sz; j++) bmin = fminf(bmin, B[j]);
+        offlo = 0.01f - bmin;
+    }
+
+    // starting values for one emitter: background = smallest 3x3 mean (of data - B),
+    // centre of mass of the rest
     float bg = 1e10f;
     for (int c = 1; c < sz - 1; c++) for (int r = 1; r < sz - 1; r++) {
         float m = 0.0f;
-        for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) m += d[(c+a)*sz + r+b];
+        for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++)
+            m += d[(c+a)*sz + r+b] - (B ? B[(c+a)*sz + r+b] : 0.0f);
         bg = fminf(bg, m / 9.0f);
     }
-    bg = fmaxf(bg, 0.01f);
+    bg = fmaxf(bg, offlo);
     float sx = 0.0f, sy = 0.0f, st = 0.0f;
     for (int c = 0; c < sz; c++) for (int r = 0; r < sz; r++) {
-        const float v = fmaxf(d[c*sz + r] - bg, 0.0f);
+        const float v = fmaxf(d[c*sz + r] - (B ? B[c * sz + r] : 0.0f) - bg, 0.0f);
         sx += v * c; sy += v * r; st += v;
     }
     float th[MAXP], best[MAXP];
     th[0] = (st > 0.0f) ? sx / st : 0.5f * (sz - 1); th[1] = (st > 0.0f) ? sy / st : 0.5f * (sz - 1);
     th[2] = fmaxf(st, 10.0f); th[3] = bg;
-    mlefit(d, sz, sigma, 1, th, iters);
-    float LL = loglik(d, sz, sigma, 1, th);
+    mlefit(d, B, sz, sigma, 1, th, iters, offlo);
+    float LL = loglik(d, B, sz, sigma, 1, th);
     int nbest = acceptable(1, th, sz, minI, minsep) ? 1 : 0;
     for (int j = 0; j < 4; j++) best[j] = th[j];
     float LLbest = LL;
@@ -265,7 +282,7 @@ extern "C" __global__ void mfa_free(const float *data, const int sz, const float
         for (int c = 1; c < sz - 1; c++) for (int r = 1; r < sz - 1; r++) {
             float res = 0.0f;
             for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
-                float mu = tn[3*n];
+                float mu = tn[3*n] + (B ? B[(c+a)*sz + r+b] : 0.0f);
                 for (int k = 0; k < n - 1; k++) mu += tn[3*k+2] * intg(c+a, tn[3*k], sigma) * intg(r+b, tn[3*k+1], sigma);
                 res += d[(c+a)*sz + r+b] - mu;
             }
@@ -282,8 +299,8 @@ extern "C" __global__ void mfa_free(const float *data, const int sz, const float
         }
         tn[3*(n-1)] = nx; tn[3*(n-1)+1] = ny;
         tn[3*(n-1)+2] = fmaxf(rmax / 0.6f, minI); // ~60% of a PSF (sigma ~1 px) falls in 3x3 pixels
-        mlefit(d, sz, sigma, n, tn, iters);
-        const float LLn = loglik(d, sz, sigma, n, tn);
+        mlefit(d, B, sz, sigma, n, tn, iters, offlo);
+        const float LLn = loglik(d, B, sz, sigma, n, tn);
         const float p = chi2sf3(2.0f * (LLn - LLbest));
         if (p < pthr && acceptable(n, tn, sz, minI, minsep)) {
             nbest = n; LLbest = LLn;
@@ -298,10 +315,10 @@ extern "C" __global__ void mfa_free(const float *data, const int sz, const float
         // width of each emitter, measured separately (does not affect the model selection)
         for (int k = 0; k < nbest; k++) {
             float sk, dsk;
-            widthfit(d, sz, sigma, nbest, best, k, iters, &sk, &dsk);
+            widthfit(d, B, sz, sigma, nbest, best, k, iters, offlo, &sk, &dsk);
             Wout[(size_t)fit*nmax + k] = sk; dWout[(size_t)fit*nmax + k] = dsk;
         }
-        crlb(d, sz, sigma, nbest, best, var);
+        crlb(d, B, sz, sigma, nbest, best, var);
         for (int j = 0; j < 3 * nbest; j++) { P[(size_t)fit*NP + j] = best[j]; CRLB[(size_t)fit*NP + j] = var[j]; }
         P[(size_t)fit*NP + NP - 1] = best[3 * nbest]; CRLB[(size_t)fit*NP + NP - 1] = var[3 * nbest];
     } else {
@@ -309,4 +326,21 @@ extern "C" __global__ void mfa_free(const float *data, const int sz, const float
     }
     Nout[fit] = (float)nbest;
     LLout[fit] = LLbest;
+}
+
+// flat background per region (one fitted value)
+extern "C" __global__ void mfa_free(const float *data, const int sz, const float sigma, const int iters,
+        const int nmax_in, const float pthr, const float minI, const float minsep,
+        float *P, float *CRLB, float *Nout, float *LLout, float *Wout, float *dWout, const int Nfits)
+{
+    mfa_body(data, 0, sz, sigma, iters, nmax_in, pthr, minI, minsep, P, CRLB, Nout, LLout, Wout, dWout, Nfits);
+}
+
+// fixed background image bgimg (same layout as data, e.g. the movie's median image cut out
+// with the same regions) plus one fitted flat offset per region; P's last value is the offset
+extern "C" __global__ void mfa_bgimage(const float *data, const float *bgimg, const int sz, const float sigma,
+        const int iters, const int nmax_in, const float pthr, const float minI, const float minsep,
+        float *P, float *CRLB, float *Nout, float *LLout, float *Wout, float *dWout, const int Nfits)
+{
+    mfa_body(data, bgimg, sz, sigma, iters, nmax_in, pthr, minI, minsep, P, CRLB, Nout, LLout, Wout, dWout, Nfits);
 }
