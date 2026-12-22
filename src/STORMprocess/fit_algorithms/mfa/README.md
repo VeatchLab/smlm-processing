@@ -18,8 +18,9 @@ emitters. Each emitter is a pixel-integrated symmetric Gaussian of fixed width
 (`PSFwidth`) with its own x, y and intensity, and the region has one shared
 background. The fit is Poisson maximum likelihood (Newton-Raphson).
 
-- **Background** (`mfa_bg`). With `'flat'` (the default), the background is one
-  fitted value per region (entry point `mfa_free`). With `'median'`, the
+- **Background** (`mfa_bg`). With `'flat'`, the background is one
+  fitted value per region (entry point `mfa_free`). With `'median'` (the
+  default since 12/2026), the
   background of each pixel is the movie's median image, held fixed, plus one
   fitted flat offset per region, which may be negative as long as the total
   stays positive (entry point `mfa_bgimage`; `segment_mfa` cuts the median
