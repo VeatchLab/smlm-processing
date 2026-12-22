@@ -30,7 +30,11 @@ switch is.units
         fac = 1/160;
 end
 is.psize = 16*fac;
-is.imageref = default_iref(ds.data{1}, is.psize);
+% field of view: all channels (channel 1 alone can be nearly empty, e.g. a
+% cell with few localizations in that channel, which gave a tiny view)
+pts = cellfun(@(d) [reshape([d.x], [], 1), reshape([d.y], [], 1)], ds.data(:), ...
+    'UniformOutput', false);
+is.imageref = default_iref(vertcat(pts{:}), is.psize);
 is.sigmablur = repmat(20, 1, nchan)*fac;
 is.cmin = zeros(1, nchan);
 is.cmax = is.cmin + 1;
