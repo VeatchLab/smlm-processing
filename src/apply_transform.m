@@ -4,9 +4,11 @@ if nargin<3
 end
 
 orig_state = warning; % getting original warning options for this user
-% warning('off','all'); % turning warning temporarily off to avoid warmings
-% about evaluating polynomial outside of bounds (this presumably happens when
-% objects near the edge get shifted across the edge)
+% An LWM transform (tform_maker_gui) cannot be evaluated beyond the reach of
+% its control points (beads): MATLAB warns, once per frame, and returns huge
+% values there, which are dropped below (maxval) and counted in the "lost"
+% line. So only that warning is turned off here (all others still show).
+warning('off', 'images:inv_lwm:cannotEvaluateTransfAtSomeOutputLocations');
 
 tformdata = indata;
 
@@ -22,7 +24,7 @@ end
 
 disp('Channel Registration Complete')
 disp(['lost ' num2str(dumped) ' of ' num2str(total)...
-    ' localizations (' num2str(100*double(dumped)/double(total), 2) '%).'])
+    ' localizations (' num2str(100*double(dumped)/double(total), 2) '%: outside the area the transform covers).'])
 
 warning(orig_state); % reset warnings
 
