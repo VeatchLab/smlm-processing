@@ -85,3 +85,22 @@ in `/nfs/turbo/lsa-sveatch/group/Software/autods3d-python`):
 The lab code uses that Python by default on Linux (see `cnn_setup`), with the
 AutoDS3D code and models in `global mfiles/AutoDS3D` and the sCMOS
 calibration from the record. Nothing needs to be set up per user.
+
+## Other steps without the GUI: `coriolis_batch`
+
+`coriolis_batch` (in STORManalysis, on everyone's path) runs any steps of the
+coriolis_gui pipeline, in one folder or many, with the settings saved in each
+folder's record.mat:
+
+    coriolis_batch(pwd, {'fit', 'geometry'})               % fit, then apply the transform
+    coriolis_batch('folders.txt', {'geometry', 'cull', 'drift'})
+    coriolis_batch(folders, 'all')                          % like "Run all"
+
+Steps: `'fit'`, `'geometry'` (dual-view transform from the record, px to nm,
+field correction, z scale), `'cull'`, `'drift'` (compute), `'apply_drift'`
+(use the drift stored in the record), `'resolution'` (needs the region of
+interest saved in the record: calculate the resolution once in coriolis_gui),
+`'group'`, and `'all'` (fit, geometry, cull, drift). They run in pipeline
+order. A run can start at any step: its input is read from the file named in
+the record. Results are saved to the files named in the record, and the
+record is saved after each step. `help coriolis_batch` has the details.

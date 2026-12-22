@@ -22,6 +22,8 @@ function ok = fit_folders(folders, varargin)
 %    skipped. Without an output argument, an error is raised at the end if any
 %    folder failed (so a batch job is marked as failed); the other folders are
 %    still processed.
+%
+%    See also coriolis_batch (any steps of the coriolis pipeline).
 
 p = inputParser;
 p.addParameter('Overwrite', false);
