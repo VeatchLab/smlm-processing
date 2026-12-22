@@ -29,10 +29,19 @@ else
     data = load(lab_path(is.data_fname));
 end
 
-% figure out how long movies are, and how many
-movienum = size(data.data{1}, 1);
-framespermovie = size(data.data{1}, 2);
-nframes = numel(data.data{1});
+% figure out how long movies are, and how many: the largest over channels.
+% (Fits made before 2026-12 could end early in a sparse channel, at the last
+% frame that had a localization; those channels are padded with empty frames
+% so every channel lines up with the same time vector.)
+movienum = max(cellfun(@(d) size(d, 1), data.data));
+framespermovie = max(cellfun(@(d) size(d, 2), data.data));
+for channel = 1:numel(data.data)
+    if ~isequal(size(data.data{channel}), [movienum, framespermovie])
+        if isempty(data.data{channel}), data.data{channel} = struct('x', {}, 'y', {}); end
+        data.data{channel}(movienum, framespermovie).x = [];
+    end
+end
+nframes = movienum * framespermovie;
 
 % find the associated 'record', to access relevant metadata
 if isfield(is, 'record_fname')
