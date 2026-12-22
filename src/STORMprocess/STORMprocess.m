@@ -206,7 +206,14 @@ for imov = 1:nmov
     % Only do channels that were imaged in this movie
     channels = find(whichchannels(imov,:));
     for ichan = channels
-        nframe = size(data{ichan},2);
+        % every frame of the movie (one discvals cell per frame). The fit
+        % queue only extends the data to the last frame that has a fit, so
+        % without this a sparse channel ended early (fewer columns than the
+        % other channel), which broke unpack_imagestruct.
+        nframe = numel(bginfo{ichan}(imov).discvals);
+        if isempty(data{ichan}) % no fits at all in this channel so far
+            data{ichan} = struct('x', {}, 'y', {});
+        end
         for iframe = 1:nframe
             data{ichan}(imov, iframe).discval = bginfo{ichan}(imov).discvals{iframe};
         end
