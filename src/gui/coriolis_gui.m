@@ -493,18 +493,24 @@ set(handles.dilated_stat, 'String', {'done', char(handles.dilated.date)});
 
 function cullspec1_button_Callback(hObject, ~, handles)
 handles = cnn_cullspecs(handles);
-dilated = getdataset(handles, 'dilated');
-cs1 = handles.record.cullspecs{1};
-cs1 = cullspec_gui(cs1, dilated.data{1});
-handles.record.cullspecs{1} = cs1;
+handles.record.cullspecs{1} = edit_cullspec(handles, 1);
 guidata(hObject, handles);
 
 function cullspec2_button_Callback(hObject, ~, handles)
 handles = cnn_cullspecs(handles);
-dilated = getdataset(handles, 'dilated');
-handles.record.cullspecs{2} = cullspec_gui(handles.record.cullspecs{2}, ...
-    dilated.data{2});
+handles.record.cullspecs{2} = edit_cullspec(handles, 2);
 guidata(hObject, handles);
+
+function cs = edit_cullspec(handles, channel)
+% cull settings of one channel; with the data from the geometry step if there
+% is any (histograms), else without (the settings can still be set)
+dilated = getdataset(handles, 'dilated');
+if ~isempty(dilated) && numel(dilated.data) >= channel && ~isempty(dilated.data{channel})
+    cs = cullspec_gui(handles.record.cullspecs{channel}, dilated.data{channel});
+else
+    fprintf('Cull settings, channel %d: no data from the geometry step yet, so no histograms.\n', channel);
+    cs = cullspec_gui(handles.record.cullspecs{channel});
+end
 
 function handles = cnn_cullspecs(handles)
 % 'cnn' channels: culling settings for another fit method (fields the fits
@@ -553,12 +559,20 @@ set(handles.culled_stat, 'String', {'done ' char(handles.culled.date)});
 function edit_driftspec_button_Callback(hObject, ~, handles)
 %error('not implemented');
 % validate driftspecs
+% the settings can be set before there is culled data (e.g. for coriolis_batch)
 culled = getdataset(handles, 'culled');
-if isempty(culled)
-    error('drift correction: no culled data, aborting');
+fit_type = 'gaussianPSF'; % 2D/3D defaults for a record without drift settings
+if any(ismember({handles.record.SPspecs.fit_method}, {'spline', 'cnn'}))
+    fit_type = 'spline';
 end
-
-handles.record.driftspecs = driftspecs_gui(handles.record.driftspecs, culled);
+specs = handles.record.driftspecs;
+if isempty(specs) && isempty(culled)
+    % no settings and no data yet: defaults as drift_default gives with data
+    % (one alignment point per movie)
+    specs = drift_default('nm', fit_type);
+    specs.npoints_for_alignment = max(2, numel(handles.record.SPspecs(1).movie_fnames));
+end
+handles.record.driftspecs = driftspecs_gui(specs, culled, fit_type);
 guidata(hObject,handles);
 
 function compute_drift_button_Callback(hObject, ~, handles)

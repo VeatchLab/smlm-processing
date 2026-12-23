@@ -48,22 +48,52 @@ end
 function driftspecs_gui_OpeningFcn(hObject, eventdata, handles, varargin)
 handles.to_return = nargout;
 
+% driftspecs_gui(SPECS, CULLED) or driftspecs_gui(SPECS, CULLED, FIT_TYPE):
+% CULLED (the culled localizations) may be empty when there is no data yet; the
+% settings can still be set. FIT_TYPE ('gaussianPSF', 'spline', 'cnn', ...)
+% then chooses the 2D or 3D defaults for empty SPECS.
 if numel(varargin) < 2
     error('Not enough arguments for driftspecs_gui. 2 required')
 end
 
 handles.specs = varargin{1};
 culled = varargin{2};
+fit_type = '';
+if numel(varargin) > 2
+    fit_type = varargin{3};
+end
+hasdata = isstruct(culled) && isfield(culled, 'data') && ~isempty(culled.data);
 
 specs_version = 0.3;
 % Fill in missing values from default
+if isempty(handles.specs)
+    if hasdata
+        handles.specs = drift_default(culled);
+    elseif ~isempty(fit_type)
+        handles.specs = drift_default('nm', fit_type);
+    else
+        handles.specs = drift_default('nm');
+    end
+end
 handles.specs = validate_driftspecs(handles.specs, specs_version, culled);
 
-handles.totalnframes = numel(culled.data{1});
+% total number of frames: from the data, unknown (NaN) without data. With "fix
+% nframes per alignment", the frames per alignment are then set from the data
+% when the drift is computed (compute_drift_meanshift_2D/3D do that anyway).
+if hasdata
+    handles.totalnframes = numel(culled.data{1});
+else
+    handles.totalnframes = NaN;
+end
 set(handles.fix_nframes_per_alignment_checkbox, 'Callback', ...
     @(h, e) fix_nframes_per_alignment_checkbox_Callback(h, e, guidata(h)));
-tip = sprintf(['With "fix nframes per alignment", set either this or the ' ...
-    'other box; the other follows (%d frames in total).'], handles.totalnframes);
+if hasdata
+    tip = sprintf(['With "fix nframes per alignment", set either this or the ' ...
+        'other box; the other follows (%d frames in total).'], handles.totalnframes);
+else
+    tip = ['No data yet: with "fix nframes per alignment", the frames per alignment ' ...
+        'are set from the data when the drift is computed (total frames / points).'];
+end
 set([handles.npoints_for_alignment_edit, handles.nframes_per_alignment_edit], 'Tooltip', tip);
 handles = add_zjump_controls(handles);
 update_fields_from_specs(handles);
@@ -97,6 +127,7 @@ if s.fix_nframes_per_alignment
 else
     set(handles.nframes_per_alignment_edit, 'String', num2str(s.nframes_per_alignment));
 end
+show_nframes_auto(handles, s.fix_nframes_per_alignment);
  
 set(handles.rmax_edit, 'String', num2str(s.rmax));
 set(handles.outlier_error_edit, 'String', num2str(s.outlier_error));
@@ -136,7 +167,9 @@ s.channel = round(str2double(get(handles.drift_channel_edit, 'String')));
 
 s.npoints_for_alignment = round(str2double(get(handles.npoints_for_alignment_edit, 'String')));
 if get(handles.fix_nframes_per_alignment_checkbox, 'value')
-    s.nframes_per_alignment = floor(handles.totalnframes/str2double(get(handles.npoints_for_alignment_edit, 'String')));
+    if ~isnan(handles.totalnframes) % (no data: keep; set from the data when the drift runs)
+        s.nframes_per_alignment = floor(handles.totalnframes/str2double(get(handles.npoints_for_alignment_edit, 'String')));
+    end
 else
     s.nframes_per_alignment = round(str2double(get(handles.nframes_per_alignment_edit, 'String')));
 end
@@ -182,10 +215,11 @@ if isnan(n)
     n = handles.specs.npoints_for_alignment; % not a number: keep the saved value
 end
 n = max(n, 2); % at least two alignment points are needed
-n = min(n, handles.totalnframes);
+n = min(n, handles.totalnframes); % (no data: NaN, ignored by min)
 set(handles.npoints_for_alignment_edit, 'String', num2str(n));
 if get(handles.fix_nframes_per_alignment_checkbox, 'value')
     set(handles.nframes_per_alignment_edit, 'String', num2str(floor(handles.totalnframes/n)));
+    show_nframes_auto(handles, true);
 end
 
 
@@ -200,6 +234,10 @@ if isnan(f)
 end
 f = max(f, 1);
 f = min(f, N);
+if get(handles.fix_nframes_per_alignment_checkbox, 'value') && isnan(N)
+    show_nframes_auto(handles, true); % no data: set when the drift runs
+    return
+end
 if get(handles.fix_nframes_per_alignment_checkbox, 'value')
     n = max(2, round(N/f)); % at least two alignment points are needed
     set(handles.npoints_for_alignment_edit, 'String', num2str(n));
@@ -212,6 +250,21 @@ function fix_nframes_per_alignment_checkbox_Callback(hObject, eventdata, handles
 % when switched on, the frames per alignment follow from the number of points
 if get(hObject, 'value')
     npoints_for_alignment_edit_Callback(handles.npoints_for_alignment_edit, [], handles);
+else
+    show_nframes_auto(handles, false);
+    if isnan(str2double(get(handles.nframes_per_alignment_edit, 'String')))
+        set(handles.nframes_per_alignment_edit, 'String', num2str(handles.specs.nframes_per_alignment));
+    end
+end
+
+function show_nframes_auto(handles, fixed)
+% without data and with "fix nframes per alignment", the frames per alignment
+% are not known yet: show "auto" and don't let the box be edited
+if isnan(handles.totalnframes) && fixed
+    set(handles.nframes_per_alignment_edit, 'String', 'auto', 'Enable', 'inactive', ...
+        'BackgroundColor', [0.9 0.9 0.9]);
+else
+    set(handles.nframes_per_alignment_edit, 'Enable', 'on', 'BackgroundColor', [1 1 1]);
 end
 
 % --- Executes on button press in return_button.
