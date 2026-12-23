@@ -1,11 +1,18 @@
 function driftspecs = validate_driftspecs(driftspecs, version, datastruct)
 % VALIDATE_DRIFTSPECS read driftspecs as correct version
 %    VALIDATE_DRIFTSPECS(DRIFTSPECS, VERSION) update DRIFTSPECS structure to desired VERSION
+%    VALIDATE_DRIFTSPECS(DRIFTSPECS, VERSION, DATASTRUCT) uses the data (e.g. the
+%    culled localizations) to choose 2D or 3D defaults when updating very old
+%    driftspecs; DATASTRUCT may be empty (no data yet: the old values are kept and
+%    missing ones get the 2D defaults).
 %
 if ~isfield(driftspecs, 'version')
     driftspecs.version = 0;
 end
 
+if nargin < 3
+    datastruct = [];
+end
 while driftspecs.version < version
     driftspecs = update_driftspecs(driftspecs, datastruct);
 end
@@ -29,7 +36,9 @@ v02_old_behavior = struct('local_tbins_flag', 0, 'local_tbin_width', 10, ...
 if driftspecs.version < 0.1
     % 0 -> 0.1: retain settings from previous version, fill the rest from defaults
     dold = driftspecs;
-    if isfield(datastruct.data{1}(1), 'z')
+    if isempty(datastruct) || ~isfield(datastruct, 'data') || isempty(datastruct.data)
+        driftspecs = drift_default('nm');
+    elseif isfield(datastruct.data{1}(1), 'z')
         driftspecs = drift_default(datastruct, 'spline');
     else
         driftspecs = drift_default(datastruct, 'gaussianPSF');
